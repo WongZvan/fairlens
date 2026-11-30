@@ -79,7 +79,7 @@ test('归档：默认隐藏、显示归档可见且置灰、可取消', async ({
   await expect(page.getByRole('button', { name: '打开 我的简历' })).toBeVisible();
 });
 
-test('删除：确认框列快照数；删光进入空态且导入区不可点', async ({ page }) => {
+test('删除：确认框列快照数；删光进入空态且导入入口仍可用', async ({ page }) => {
   await enterLibrary(page);
   await createBlank(page);
 
@@ -93,7 +93,8 @@ test('删除：确认框列快照数；删光进入空态且导入区不可点',
   await expect(page.locator('.lib-empty-card')).toContainText('还没有简历');
   await expect(page.locator('.lib-cards .lib-card')).toHaveCount(0);
   await expect(page.locator('.lib-tpl')).toHaveCount(3);
-  await expect(page.locator('.lib-import')).toHaveCount(0);
+  await expect(page.locator('.lib-import')).toHaveCount(1);
+  await expect(page.locator('.lib-import')).toBeEnabled();
 });
 
 test('切换保护：取消留在编辑器；不保存丢弃改动，另一份不受影响', async ({ page }) => {

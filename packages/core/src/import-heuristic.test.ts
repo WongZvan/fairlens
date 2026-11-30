@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import type { ImportBlock, ImportContext } from './import.js';
+import { structureHeuristic } from './import-heuristic.js';
+
+const ctx = (over: Partial<ImportContext> = {}): ImportContext => ({
+  sourcePages: 1,
+  extractedPages: 1,
+  noTextPages: [],
+  ...over,
+});
+
+const b = (id: string, text: string, kind: ImportBlock['kind'] = 'paragraph'): ImportBlock => ({
+  id,
+  text,
+  kind,
+  source: { kind: 'paste', index: Number(id.replace(/\D/g, '')) || 1 },
+});
+
+describe('启发式结构器：姓名/标题', () => {
+  it('首行「个人简历」+ 显式空姓名：标题保留、姓名保持为空', () => {
+    const blocks = [b('b1', '个人简历'), b('b2', '基本信息'), b('b3', '姓名：'), b('b4', '联系方式：175-0000-0000')];
+    const draft = structureHeuristic(blocks, ctx());
+    expect(draft.title).toBe('个人简历');
+    expect(draft.profile.name).toBe('');
+    const basic = draft.sections.find((s) => s.type === 'basic')!;
+    expect(basic.fields.find((f) => f.label === '姓名')).toMatchObject({ value: '' });
+    expect(draft.raw.find((r) => r.id === 'b1')!.dest).toBe('文档标题');
+    expect(draft.raw.find((r) => r.id === 'b3')!.dest).toBe('基本信息');
+  });
+
+  it('首行「个人简历」+ 显式姓名张三：显式字段优先，只有一个 basic/姓名', () => {
+    const blocks = [b('b1', '个人简历'), b('b2', '基本信息'), b('b3', '姓名：张三'), b('b4', '联系方式：175-0000-0000')];
+    const draft = structureHeuristic(blocks, ctx());
+    expect(draft.title).toBe('个人简历');
+    expect(draft.profile.name).toBe('张三');
+    const basics = draft.sections.filter((s) => s.type === 'basic');
+    expect(basics).toHaveLength(1);
+    expect(basics[0]!.fields.filter((f) => f.label === '姓名')).toHaveLength(1);
+  });
+
+  it('无分区标题的简单粘贴：首行作为姓名，正文进待整理而不是丢', () => {
+    const blocks = [b('b1', '周测试'), b('b2', '后端工程师'), b('b3', '175-0000-0000'), b('b4', '一段没有分区的内容')];
+    const draft = structureHeuristic(blocks, ctx());
+    expect(draft.profile.name).toBe('周测试');
+    expect(draft.title).toBe('周测试');
+    const retained =
+      draft.inbox.some((x) => x.text.includes('没有分区')) ||
+      draft.sections.some((sec) => sec.fields.some((f) => f.value.includes('没有分区')));
+    expect(retained).toBe(true);
+  });
+
+  it('页头联系方式与基本信息联系方式不同：基本信息被采用，页头那条进待整理并标疑点', () => {
+    const blocks = [
+      b('b1', '张三'),
+      b('b2', '电话：138-0000-0000'),
+      b('b3', '基本信息'),
+      b('b4', '姓名：张三'),
+      b('b5', '联系方式：139-0000-0000'),
+      b('b6', '教育经历'),
+      b('b7', '华中科技大学 · 软件工程 · 本科'),
+      b('b8', '2022.09 – 2026.06'),
+      b('b9', '• GPA 3.6/4.0'),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const basic = draft.sections.find((s) => s.type === 'basic')!;
+    expect(basic.fields.find((f) => f.label === '联系方式')!.value).toBe('139-0000-0000');
+    expect(draft.inbox.some((x) => x.text.includes('138-0000-0000'))).toBe(true);
+    expect(draft.raw.find((r) => r.id === 'b2')!.dest).toBe('待整理内容');
+    expect(draft.issues.some((i) => i.kind === 'duplicate-contact')).toBe(true);
+  });
+
+  it('只有页头联系方式：进入 profile.contactLine，不重复造 basic 字段', () => {
+    const blocks = [b('b1', '张三'), b('b2', '175-0000-0000')];
+    const draft = structureHeuristic(blocks, ctx());
+    expect(draft.profile.name).toBe('张三');
+    expect(draft.profile.contactLine).toBe('175-0000-0000');
+    const basic = draft.sections.find((s) => s.type === 'basic')!;
+    expect(basic.fields.some((f) => f.label === '联系方式')).toBe(false);
+  });
+});
+
+describe('启发式结构器：分区/条目/技能/原文去向', () => {
+  const blocks = [
+    b('b1', '张三'),
+    b('b2', '基本信息'),
+    b('b3', '姓名：张三'),
+    b('b4', '求职意向：前端工程师'),
+    b('b5', '教育经历'),
+    b('b6', '华中科技大学 · 软件工程 · 本科'),
+    b('b7', '2022.09 – 2026.06'),
+    b('b8', '• GPA 3.6/4.0'),
+    b('b9', '• 校级奖学金两次'),
+    b('b10', '技能'),
+    b('b11', '语言：TypeScript、JavaScript、SQL'),
+    b('b12', '框架：React、Vite'),
+    b('b13', '无法归类的一段话'),
+  ];
+  const draft = structureHeuristic(blocks, ctx());
+
+  it('分区/条目/日期/要点正确', () => {
+    const edu = draft.sections.find((s) => s.type === 'education')!;
+    expect(edu.entries).toHaveLength(1);
+    expect(edu.entries[0]).toMatchObject({ org: '华中科技大学', role: '软件工程 · 本科', start: '2022.09', end: '2026.06' });
+    expect(edu.entries[0]!.bullets.map((x) => x.text)).toEqual(['GPA 3.6/4.0', '校级奖学金两次']);
+  });
+
+  it('技能按 key:value 分组', () => {
+    const skill = draft.sections.find((s) => s.type === 'skill')!;
+    expect(skill.skills!.map((g) => g.name)).toEqual(['语言', '框架']);
+    expect(skill.skills![0]!.items).toEqual(['TypeScript', 'JavaScript', 'SQL']);
+  });
+
+  it('每个原文块都有去向；未归类进 inbox 并标疑点', () => {
+    for (const raw of draft.raw) expect(raw.dest).toBeTruthy();
+    expect(draft.inbox.some((x) => x.text.includes('无法归类'))).toBe(true);
+    expect(draft.issues.some((i) => i.kind === 'unclassified')).toBe(true);
+    expect(draft.raw.find((r) => r.id === 'b13')!.dest).toBe('待整理内容');
+  });
+
+  it('无文字页进入 issues 并保留来源页数', () => {
+    const d = structureHeuristic([b('b1', '张三')], ctx({ sourcePages: 3, extractedPages: 2, noTextPages: [2] }));
+    expect(d.sourcePages).toBe(3);
+    expect(d.extractedPages).toBe(2);
+    expect(d.issues.some((i) => i.kind === 'no-text-page' && i.page === 2)).toBe(true);
+  });
+});

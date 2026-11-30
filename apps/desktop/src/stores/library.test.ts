@@ -137,6 +137,22 @@ describe('library store（#129）', () => {
     ({ useLibrary } = await import('./library.js'));
   });
 
+  it('createImported：落库一次、标题去重、写入失败可区分', async () => {
+    await useLibrary.getState().init();
+    const first = await useLibrary.getState().createImported({ title: '导入的简历', doc: sampleDoc });
+    expect(first.outcome).toBe('ok');
+    expect(first.id).toBeTruthy();
+    const second = await useLibrary.getState().createImported({ title: '导入的简历', doc: sampleDoc });
+    expect(second.outcome).toBe('ok');
+    const titles = [...fake.rows.values()].map((r) => r.title);
+    expect(titles).toContain('导入的简历');
+    expect(titles).toContain('导入的简历 2');
+    fake.failUpsert = true;
+    const failed = await useLibrary.getState().createImported({ title: '失败导入', doc: sampleDoc });
+    expect(failed.id).toBeNull();
+    expect(failed.outcome).toBe('write-failed');
+  });
+
   it('init 未完成时新建：示例先落库，新简历后落库（不丢示例）', async () => {
     let releaseSeed: () => void = () => {};
     fake.seedGate = new Promise<void>((resolve) => { releaseSeed = resolve; });
