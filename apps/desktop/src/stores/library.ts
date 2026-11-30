@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { sameDoc, type ResumeMeta } from '@fairlens/core';
+import type { ResumeDoc } from '@fairlens/shared';
 import { persistence } from '../lib/persistence/index.js';
 import { nanoid } from '../lib/nanoid.js';
 import { createBlankDoc } from '../features/editor-mockup/blank-doc.js';
@@ -45,6 +46,8 @@ interface LibraryState {
     /** 空白基本信息分区标题（i18n：基本信息） */
     basicSection: string;
   }): Promise<CreateOutcome>;
+  /** m1.7：导入草稿落库（标题去重 + 与模板新建共用写入串行链） */
+  createImported(input: { title: string; doc: ResumeDoc }): Promise<CreateOutcome>;
   rename(id: string, title: string): Promise<WriteOutcome>;
   setArchived(id: string, archived: boolean): Promise<WriteOutcome>;
   remove(id: string): Promise<WriteOutcome>;
@@ -202,6 +205,35 @@ export const useLibrary = create<LibraryState>((set, get) => {
             title,
             verticalId: 'general',
             doc: createBlankDoc({ basicSection: input.basicSection }, input.templateId),
+            status: 'active',
+            createdAt: now,
+            updatedAt: now,
+          });
+          const outcome = await refreshAfterWrite();
+          return { id, outcome };
+        } catch (err) {
+          set({ error: String(err) });
+          return { id: null, outcome: 'write-failed' };
+        }
+      };
+      const task = createChain.then(run, run);
+      createChain = task.then(() => undefined, () => undefined);
+      return task;
+    },
+
+    createImported(input) {
+      const run = async (): Promise<CreateOutcome> => {
+        try {
+          await get().init();
+          const metas = await persistence().listResumeMetas();
+          const title = nextResumeTitle(input.title.trim() || '导入的简历', metas.map((m) => m.title));
+          const now = new Date().toISOString();
+          const id = nanoid();
+          await persistence().upsertResume({
+            id,
+            title,
+            verticalId: 'general',
+            doc: input.doc,
             status: 'active',
             createdAt: now,
             updatedAt: now,

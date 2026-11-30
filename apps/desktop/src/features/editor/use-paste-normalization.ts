@@ -218,6 +218,7 @@ export function insertPastePlan(view: EditorView, plan: PastePlan): PasteInserti
 /** Tiptap editorProps.handlePaste 兼容签名（第三参 slice 由 PM 提供，本实现不消费） */
 export function makePasteHandler(
   onResult: (result: PastePlan, insertion: PasteInsertion, view: EditorView) => void,
+  opts?: { onLargePaste?: (plan: PastePlan, view: EditorView) => boolean },
 ) {
   return (view: EditorView, event: ClipboardEvent): boolean => {
     const clipboardData = event.clipboardData;
@@ -228,6 +229,8 @@ export function makePasteHandler(
     });
     if (!plan) return false;
     event.preventDefault();
+    // #130：大段粘贴在插入前先选「贴到当前简历 / 导入为新简历 / 取消」
+    if (plan.wasLargePaste && opts?.onLargePaste?.(plan, view)) return true;
     const insertion = insertPastePlan(view, plan);
     onResult(plan, insertion, view);
     return true;

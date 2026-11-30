@@ -20,6 +20,8 @@ import './library.css';
 
 export interface LibraryViewProps {
   onOpen: (id: string) => void;
+  /** m1.7：进入导入向导 */
+  onImport: () => void;
 }
 
 function updatedLabel(t: TFunction, iso: string): string {
@@ -129,7 +131,7 @@ function CardMenu({ meta, onOpen, onRename, onArchive, onDelete }: {
   );
 }
 
-export function LibraryView({ onOpen }: LibraryViewProps) {
+export function LibraryView({ onOpen, onImport }: LibraryViewProps) {
   const { t } = useTranslation();
   const metas = useLibrary((s) => s.metas);
   const loading = useLibrary((s) => s.loading);
@@ -258,19 +260,15 @@ export function LibraryView({ onOpen }: LibraryViewProps) {
             </button>
           ))}
         </div>
-        {!isEmpty && (
-          <div className="lib-import" aria-disabled="true" title={t('library.importUnavailable')}>
-            <span className="lib-import-icon" aria-hidden="true">⇩</span>
-            <span>
-              <b>{t('library.importUnavailable')}</b>
-              <br />
-              {t('library.importHint')}
-            </span>
-            <span className="lib-tag">{t('library.unavailable')}</span>
-          </div>
-        )}
+        <button type="button" className="lib-import" onClick={onImport} title={t('library.importHint')}>
+          <span className="lib-import-icon" aria-hidden="true">⇩</span>
+          <span>
+            <b>{t('library.importAction')}</b>
+            <br />
+            {t('library.importHint')}
+          </span>
+        </button>
       </div>
-      {isEmpty && <p className="lib-empty-note">{t('library.importNote')}</p>}
 
       <div className="lib-cards">
         {visible.map((meta) => {

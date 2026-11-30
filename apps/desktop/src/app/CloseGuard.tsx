@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { importSession } from '../stores/import-session.js';
 import { Overlay } from './Overlay.js';
 
 /**
@@ -14,7 +15,8 @@ export type CloseIntent = 'window-close' | 'back-library';
 
 /** 未完成状态钩子（§5.7 保护钩子统一判定）；m1.6 无真实来源，返回空数组 */
 export function collectPendingIssues(): string[] {
-  return [];
+  // m1.7：导入向导进行中属于“未完成状态”；窗口关闭走 unfinished 保护
+  return importSession.isActive() ? ['导入未完成'] : [];
 }
 
 export function resolveGuardMode(
@@ -86,7 +88,7 @@ export function CloseGuardDialog(props: {
           )}
           {mode === 'unfinished' && (
             <>
-              <button className="m-btn primary" onClick={props.onSaveClose}>{t('closeGuard.continueEdit')}</button>
+              <button className="m-btn primary" onClick={props.onCancel}>{t('closeGuard.continueEdit')}</button>
               <button className="m-btn" onClick={props.onDiscardClose}>{t('closeGuard.discardOnly')}</button>
             </>
           )}

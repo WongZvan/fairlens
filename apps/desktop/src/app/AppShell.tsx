@@ -1,16 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LogicalSize } from '@tauri-apps/api/dpi';
 import { Trans, useTranslation } from 'react-i18next';
 import { docStats, formatCount } from '@fairlens/core';
 import { ActivationGate } from './ActivationGate.js';
 import { CommandBar } from './CommandBar.js';
+import { ConfirmDialog } from './ConfirmDialog.js';
 import { SettingsWindow } from './SettingsWindow.js';
 import { ShortcutHelp } from './ShortcutHelp.js';
 import { CloseGuardDialog, collectPendingIssues, resolveGuardMode, type CloseGuardMode, type CloseIntent } from './CloseGuard.js';
 import { ToastHost, toast } from './Toast.js';
 import { EditorMockup } from '../features/editor-mockup/EditorMockup.js';
 import { LibraryView } from '../features/library/LibraryView.js';
+import { ImportWizard } from '../features/import/ImportWizard.js';
 import { useEditorDoc } from '../stores/editor-doc.js';
 import { persistence, repairAllResumes } from '../lib/persistence/index.js';
 import { saveStatusView } from './save-status.js';
@@ -21,12 +23,15 @@ import { dispatchEditorAction, type EditorActionId } from '../features/editor/ed
 import { buildArchiveRecord, exportArchive, exportPdf, revealInFolder } from '../lib/export-service.js';
 import { isNameMissing } from '../lib/export-guard.js';
 import type { MenuActionId } from './menu-model.js';
+import { getBuiltinTemplate } from '../features/templates/builtin-registry.js';
 
 /** 应用壳：标题栏 + 主区（路由骨架 library|editor；dev 面路由 m4/m5 懒加载挂载） */
 export function AppShell() {
   const { t } = useTranslation();
-  const [view, setView] = useState<'library' | 'editor'>('library');
+  const [view, setView] = useState<'library' | 'editor' | 'import'>('library');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** m1.7：编辑器大段粘贴「导入为新简历」带过来的文本 */
+  const [importSeed, setImportSeed] = useState<string | null>(null);
   /** #127：快捷键速查（视图菜单 / `?`） */
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [guard, setGuard] = useState<{ mode: CloseGuardMode; intent: CloseIntent } | null>(null);
@@ -37,6 +42,31 @@ export function AppShell() {
   // #113：启动先读回打样级激活记忆，避免每次重开都弹门
   useEffect(() => {
     void useLicense.getState().hydrate();
+  }, []);
+
+  // m1.7：编辑器大段粘贴选「导入为新简历」→ 带文本进入导入向导（当前文档不变）
+  useEffect(() => {
+    const onImportText = (e: Event) => {
+      const text = (e as CustomEvent<{ text?: string }>).detail?.text;
+      void (async () => {
+        const st = useEditorDoc.getState();
+        // 不丢当前简历：自动模式先 flush；手动模式有未保存改动时要求先保存
+        if (st.ready && st.autosave) {
+          const flushed = await st.flushPending();
+          if (!flushed.ok) {
+            toast(t('menu.saveFailed'));
+            return;
+          }
+        } else if (st.ready && st.dirty) {
+          toast(t('import.saveFirst'));
+          return;
+        }
+        setImportSeed(text && text.trim() ? text : null);
+        setView('import');
+      })();
+    };
+    window.addEventListener('fl:import-text', onImportText);
+    return () => window.removeEventListener('fl:import-text', onImportText);
   }, []);
 
   // m1.8（#129）：编辑器由库页显式打开；这里不再自动选“最近一份”，更不播种示例
@@ -62,6 +92,9 @@ export function AppShell() {
 
   /** #125：导出中（禁用导出项，防连点） */
   const [exporting, setExporting] = useState(false);
+  /** m1.7：导出前检查（待整理内容/超建议上限）；确认后强制导出 */
+  const [exportCheck, setExportCheck] = useState<{ id: 'file.export-pdf' | 'file.export-archive'; warnings: string[] } | null>(null);
+  const exportForceRef = useRef(false);
   /** #125：最近一次导出的文件路径（状态栏「打开所在文件夹」10 秒后自动消失） */
   const [lastExportPath, setLastExportPath] = useState<string | null>(null);
   useEffect(() => {
@@ -89,6 +122,35 @@ export function AppShell() {
 
     // —— 导出（#125）——
     if (id === 'file.export-pdf' || id === 'file.export-archive') {
+      if (!exportForceRef.current) {
+        const st = useEditorDoc.getState();
+        const doc = st.doc;
+        if (!doc) {
+          toast(t('status.editorNotReady'));
+          return;
+        }
+        if (isNameMissing(doc.profile?.name)) {
+          toast(t('editor.nameRequired'));
+          return;
+        }
+        const warnings: string[] = [];
+        // .fairlens 是备份语义：保留全部数据，不做“成品会遗漏”的警告
+        const isArchive = id === 'file.export-archive';
+        const inbox = !isArchive ? doc.sections.find((s) => s.type === 'inbox') : undefined;
+        if (inbox && inbox.entries.length) warnings.push(t('menu.exportPendingInbox', { count: inbox.entries.length }));
+        const manifest = isArchive ? undefined : getBuiltinTemplate(doc.templateId)?.manifest;
+        for (const section of isArchive ? [] : doc.sections) {
+          const rule = manifest?.sections.find((r) => r.type === section.type);
+          if (rule && section.entries.length > rule.maxEntries) {
+            warnings.push(t('menu.exportPendingOver', { section: section.title, count: section.entries.length, max: rule.maxEntries }));
+          }
+        }
+        if (warnings.length) {
+          setExportCheck({ id, warnings });
+          return;
+        }
+      }
+      exportForceRef.current = false;
       if (exporting) return;
       setExporting(true);
       void (async () => {
@@ -286,15 +348,25 @@ export function AppShell() {
   return (
     <div className="shell">
       <CommandBar
-        view={view}
+        view={view === 'editor' ? 'editor' : 'library'}
         onBack={view === 'editor' ? () => void requestClose('back-library') : undefined}
         onSettings={() => setSettingsOpen(true)}
         onAction={handleAction}
         exporting={exporting}
       />
-      {view === 'library' ? <LibraryView onOpen={openResume} /> : <EditorMockup />}
+      {view === 'library' ? (
+        <LibraryView onOpen={openResume} onImport={() => { setImportSeed(null); setView('import'); }} />
+      ) : view === 'import' ? (
+        <ImportWizard
+          initialText={importSeed ?? undefined}
+          onClose={() => { setImportSeed(null); setView('library'); }}
+          onImported={(id) => { setImportSeed(null); openResume(id); }}
+        />
+      ) : (
+        <EditorMockup />
+      )}
       <StatusBar
-        view={view}
+        view={view === 'editor' ? 'editor' : 'library'}
         lastExportPath={lastExportPath}
         onReveal={() => lastExportPath && void revealInFolder(lastExportPath)}
         onShortcuts={() => setShortcutsOpen(true)}
@@ -302,6 +374,20 @@ export function AppShell() {
       <SettingsWindow open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <ShortcutHelp open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <ToastHost />
+      <ConfirmDialog
+        open={!!exportCheck}
+        title={t('menu.exportCheckTitle')}
+        body={exportCheck?.warnings.join('；') ?? ''}
+        confirmLabel={t('menu.exportAnyway')}
+        onConfirm={() => {
+          const check = exportCheck;
+          setExportCheck(null);
+          if (!check) return;
+          exportForceRef.current = true;
+          handleAction(check.id);
+        }}
+        onClose={() => setExportCheck(null)}
+      />
       <CloseGuardDialog
         open={!!guard}
         mode={guard?.mode ?? 'manual-dirty'}

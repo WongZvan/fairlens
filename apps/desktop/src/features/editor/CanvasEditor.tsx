@@ -54,6 +54,7 @@ import {
   type PastePlan,
 } from './use-paste-normalization.js';
 import { PasteBubble, type PasteBubbleState } from './PasteBubble.js';
+import { Overlay } from '../../app/Overlay.js';
 import { toast } from '../../app/Toast.js';
 import { resolveStyleVars } from './style-vars.js';
 import { getBuiltinTemplate } from '../templates/builtin-registry.js';
@@ -114,6 +115,7 @@ export function CanvasEditor({ doc, onDocChange, onReady, readOnly }: CanvasEdit
   }, [manifest, doc.style]);
 
   const [pasteBubble, setPasteBubble] = useState<PasteBubbleState | null>(null);
+  const [largePaste, setLargePaste] = useState<{ plan: PastePlan; view: EditorView } | null>(null);
   const pasteSessionRef = useRef<{ from: number; to: number; plainText: string } | null>(null);
   const bubbleOpenRef = useRef(false);
 
@@ -143,10 +145,15 @@ export function CanvasEditor({ doc, onDocChange, onReady, readOnly }: CanvasEdit
     });
   }, []);
 
+  // #130：大段粘贴不直接插入，先让用户选「贴到当前简历 / 导入为新简历 / 取消」
+  const handleLargePaste = useCallback((plan: PastePlan, view: EditorView) => {
+    setLargePaste({ plan, view });
+    return true;
+  }, []);
   // useEditor 只在创建时消费 handlePaste：依赖保持稳定，闭包内动态值走 ref/useCallback
   const handlePaste = useMemo(
-    () => makePasteHandler((plan, insertion, view) => showPasteResult(view, plan, insertion)),
-    [showPasteResult],
+    () => makePasteHandler((plan, insertion, view) => showPasteResult(view, plan, insertion), { onLargePaste: handleLargePaste }),
+    [showPasteResult, handleLargePaste],
   );
 
   const editor = useEditor({
@@ -218,6 +225,10 @@ export function CanvasEditor({ doc, onDocChange, onReady, readOnly }: CanvasEdit
       const payload = await readClipboardPayload();
       const plan = buildPastePlan(payload, { plainOnly });
       if (!plan) return;
+      if (plan.wasLargePaste && !plainOnly) {
+        setLargePaste({ plan, view: editor.view });
+        return;
+      }
       const insertion = insertPastePlan(editor.view, plan);
       showPasteResult(editor.view, plan, insertion);
     };
@@ -410,6 +421,43 @@ export function CanvasEditor({ doc, onDocChange, onReady, readOnly }: CanvasEdit
       </div>
       <PageGuides />
       <PasteBubble state={pasteBubble} onKeep={closeBubble} onPlain={choosePlain} />
+      <Overlay
+        open={!!largePaste}
+        onClose={() => setLargePaste(null)}
+        label={t('editor.paste.largeChoiceTitle')}
+        overlayClassName="meta-overlay"
+        boxClassName="meta-win"
+      >
+        <h3>{t('editor.paste.largeChoiceTitle')}</h3>
+        <p className="muted">{t('editor.paste.largeChoiceBody')}</p>
+        <div className="meta-actions">
+          <button type="button" onClick={() => setLargePaste(null)}>{t('common.cancel')}</button>
+          <button
+            type="button"
+            onClick={() => {
+              const pending = largePaste;
+              setLargePaste(null);
+              if (!pending) return;
+              window.dispatchEvent(new CustomEvent('fl:import-text', { detail: { text: pending.plan.plainText } }));
+            }}
+          >
+            {t('editor.paste.largeChoiceImport')}
+          </button>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              const pending = largePaste;
+              setLargePaste(null);
+              if (!pending) return;
+              const insertion = insertPastePlan(pending.view, pending.plan);
+              showPasteResult(pending.view, pending.plan, insertion);
+            }}
+          >
+            {t('editor.paste.largeChoiceKeep')}
+          </button>
+        </div>
+      </Overlay>
     </div>
   );
 }
