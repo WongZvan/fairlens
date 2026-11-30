@@ -32,7 +32,7 @@
 |---|---|
 | 代码基线 | 分支基线=`3bcaf40` + m1.7 实现（worktree 待提交）；m1.8 终态=`9174ce2`（dev=`ef0a191`） |
 | 当前分支 | `feat/m1.7-import`（m1.7 业务实现待提交；dev=`ef0a191`） |
-| 测试基线 | **396 全绿**（53 文件）；coverage 达标（聚合 96.16 行）；lint / typecheck / contract 零漂移 / build / cargo check / E2E **25 条**全过 |
+| 测试基线 | **400 全绿**（54 文件）；coverage 达标（聚合 96.12 行）；lint / typecheck / contract 零漂移 / build / cargo check / E2E **25 条**全过 |
 | CI 门禁 | 六 job：`lint` / `typecheck` / `test` / `coverage` / `contract-zero-drift` / `e2e`（全部 actions 已固定 SHA）；**2026-11-21 首绿**（run 44884436909 @ dd23b59） |
 | 唯一事实源 | `docs/01-技术开发文档.md`（附录 E 总账 **131 条**）+ `packages/shared/src/`（zod 契约）。**引用字段名前去读源** |
 | 下一步 | **① 提交并推送 m1.7 实现 → codex 复核 §15（7 PASS/4 部分）** → ② 复核通过后才开 m1.9 单页翻页（§16）→ ③ **M1 收口证据**：§1–§13.10 真窗/持久化 |
@@ -325,5 +325,11 @@
   - **向导**：主窗全屏视图（来源→检查/结果），问题置顶/折叠、左导航真实滚动、字段/条目/要点写回草稿、原文抽屉显示不可变块+去向、待整理指派/丢弃、软上限提示；导入一次创建并打开现有编辑器。
   - **入口/状态**：库页 `.lib-import` 常显；编辑器大段粘贴先选（贴当前/导入为新简历/取消），导入不修改当前文档；导入前 flush 失败阻止切换；`importSession` 接 CloseGuard「导入未完成」。
   - **导出守关**：PDF 前检查待整理/超建议上限；`.fairlens` 归档跳过成品警告；姓名缺失统一拦截。
-  - **验证**：**396 测试 / 53 文件**；**E2E 25 条**（新增 import 14、library 6、entry-menu 2、first-use/smoke 3）；coverage/contract/build/cargo check 全绿。真窗粘贴/DOCX/PDF/无文本/创建失败/未完成关闭保护已取证，dev 库还原 5 份。
+  - **验证**：**400 测试 / 54 文件**；**E2E 25 条**（新增 import 14、library 6、entry-menu 2、first-use/smoke 3）；coverage/contract/build/cargo check 全绿。真窗粘贴/DOCX/PDF/无文本/创建失败/未完成关闭保护已取证，dev 库还原 5 份。
   - **未完成**：PDF 分栏/表格低置信未自动标记；PDF 写盘内容未核对；OS 拖入未实拖；大纲 dnd 未回归；Word 导出属 M5。§15 判定见 `acceptance/M1.md`，**不宣布收口**。
+- 2026-11-30 m1.7 自查补强（用户要求先自查；对照预览 3bcaf40/§15 逐条走查）：
+  - **结果页**：补干净结果（文件文字已提取 N/N 页 + 导入并打开/先检查内容）与疑点结果（问题列表 + 查看并处理/对照原文 + 直接导入/先检查内容）；`imp-result.clean/issues` 真窗截图入证据。
+  - **跳转/原文**：问题项真实跳转 inbox/分区（active 导航 + E2E scrollTop>0）；原文抽屉补无文字页「未导入 · 待确认」；页码/段号 `第 N 页 · 第 M 段`.
+  - **结构器**：`ImportStructurer` 改 Promise 并让向导经 `heuristicStructurer` 调用（m3.5 可直接替换异步 LLM）。
+  - **守关/一致性**：导出前「去处理」第三动作；页头姓名/意向冲突不再静默丢（进待整理+单测）；DOCX 嵌套列表父项不吞子项（新增 `blocksFromHtml` 单测）；创建成功但打开失败→回库禁止重复导入。
+  - **验证**：400 测试/54 文件、E2E 25、lint/typecheck/coverage/contract/build/cargo 全绿；真窗新增 7 张结果/跳转/原文截图，dev 库仍 5 份、无残留进程。
