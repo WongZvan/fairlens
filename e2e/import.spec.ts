@@ -32,6 +32,11 @@ test('粘贴导入：检查页保留标题/姓名，导入并打开，只创建�
   await page.fill('#imp-paste-text', SAMPLE);
   await page.getByRole('button', { name: '解析这段文本' }).click();
 
+  // 干净结果页：摘要 + 先检查内容
+  await expect(page.locator('.imp-result.clean .imp-result-head h2')).toContainText('文件文字已提取：1/1 页');
+  await expect(page.getByLabel('简历标题')).toHaveValue('个人简历');
+  await page.getByRole('button', { name: '先检查内容' }).click();
+
   // 检查页：标题与姓名分开、只有一个姓名输入
   await expect(page.getByLabel('简历标题')).toHaveValue('个人简历');
   await expect(page.getByLabel('姓名')).toHaveValue('李四');
@@ -53,6 +58,7 @@ test('清空姓名导入：页头保持空，导出被拦截', async ({ page }) 
   await page.locator('.lib-import').click();
   await page.fill('#imp-paste-text', SAMPLE);
   await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
   await page.getByLabel('姓名').fill('');
   await expect(page.locator('.imp-warn')).toContainText('姓名为空');
 
@@ -68,6 +74,8 @@ test('DOCX：真实文件解析 → 检查 → 导入', async ({ page }) => {
   await enterLibrary(page);
   await page.locator('.lib-import').click();
   await page.locator('input[type=file]').setInputFiles(fixture('import-sample.docx'));
+  await expect(page.locator('.imp-result.clean')).toBeVisible();
+  await page.getByRole('button', { name: '先检查内容' }).click();
   await expect(page.getByLabel('姓名')).toHaveValue('李四');
   await expect(page.getByLabel('简历标题')).toHaveValue('个人简历');
   await expect(page.locator('.imp-section-title').nth(1)).toHaveValue('教育经历');
@@ -79,8 +87,7 @@ test('PDF：中文文本层逐页提取 → 导入', async ({ page }) => {
   await enterLibrary(page);
   await page.locator('.lib-import').click();
   await page.locator('input[type=file]').setInputFiles(fixture('import-sample.pdf'));
-  await expect(page.locator('.imp-summary')).toContainText('原文件 1 页（提取 1 页）');
-  await expect(page.getByLabel('姓名')).toHaveValue('李四');
+  await expect(page.locator('.imp-result.clean .imp-result-head h2')).toContainText('文件文字已提取：1/1 页');
   await page.getByRole('button', { name: '导入并打开' }).click();
   await expect(page.locator('.ProseMirror')).toContainText('李四');
 });
@@ -109,9 +116,11 @@ test('回归：首行个人简历 + 显式空姓名 → 标题保留、姓名空
 2022.09 – 2026.06
 • GPA 3.6/4.0`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
+  await expect(page.locator('.imp-result.clean')).toBeVisible();
   await expect(page.getByLabel('简历标题')).toHaveValue('个人简历');
-  await expect(page.getByLabel('姓名')).toHaveValue('');
   await expect(page.locator('.imp-warn')).toContainText('姓名为空');
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  await expect(page.getByLabel('姓名')).toHaveValue('');
   await page.getByRole('button', { name: '导入并打开' }).click();
   await expect(page.locator('.ProseMirror')).toBeVisible();
   await page.getByRole('button', { name: '文件' }).click();
@@ -134,6 +143,10 @@ test('回归：双联系方式 → 基本信息那条采用，页头那条留在
 2022.09 – 2026.06
 • GPA 3.6/4.0`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
+  await expect(page.locator('.imp-result.issues')).toBeVisible();
+  await expect(page.locator('.imp-issues')).toContainText('页头联系方式');
+  await page.getByRole('button', { name: '查看并处理' }).click();
+  await expect(page.locator('.imp-nav.warn.active')).toBeVisible();
   await expect(page.getByLabel('联系方式')).toHaveValue('139-0000-0000');
   await expect(page.locator('.imp-inbox')).toContainText('138-0000-0000');
   await page.getByRole('button', { name: '查看提取原文' }).click();
@@ -176,6 +189,7 @@ test('DOCX 表格与图片：表格逐格平铺、图片提示不导入', async 
   await page.locator('.lib-import').click();
   await page.locator('input[type=file]').setInputFiles(fixture('import-table.docx'));
   await expect(page.locator('.imp-issues')).toContainText('图片中的文字不会导入');
+  await page.getByRole('button', { name: '先检查内容' }).click();
   const values = await page.locator('.imp-entry input, .imp-entry textarea').evaluateAll((els) =>
     els.map((e) => (e as HTMLInputElement | HTMLTextAreaElement).value),
   );
@@ -188,8 +202,12 @@ test('PDF 逐页：第 2 页无文本保留为待确认', async ({ page }) => {
   await enterLibrary(page);
   await page.locator('.lib-import').click();
   await page.locator('input[type=file]').setInputFiles(fixture('mixed-pdf.pdf'));
-  await expect(page.locator('.imp-summary')).toContainText('原文件 2 页（提取 1 页）');
+  await expect(page.locator('.imp-result.issues')).toBeVisible();
   await expect(page.locator('.imp-issues')).toContainText('第 2 页没有可提取文字');
+  await page.getByRole('button', { name: '对照原文' }).click();
+  await expect(page.locator('.imp-raw-warn').filter({ hasText: '第 2 页' })).toContainText('没有可提取文字');
+  await page.getByRole('button', { name: '关闭' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
   await page.getByRole('button', { name: '导入并打开' }).click();
   await expect(page.locator('.ProseMirror')).toContainText('王五');
 });
@@ -203,7 +221,11 @@ test('篇幅软上限：9 条经历全部保留并提示会分页', async ({ pag
   }
   await page.fill('#imp-paste-text', lines.join('\n'));
   await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
   await expect(page.locator('.imp-over')).toContainText('建议上限 8 条');
+  await page.locator('.imp-nav').filter({ hasText: '实习经历' }).click();
+  await expect(page.locator('.imp-nav').filter({ hasText: '实习经历' })).toHaveClass(/active/);
+  await expect.poll(() => page.locator('.imp-main').evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await page.getByRole('button', { name: '导入并打开' }).click();
   const canvas = page.locator('.ProseMirror');
   await expect(canvas).toContainText('公司1');
@@ -220,6 +242,7 @@ test('待整理内容可指派到分区，原文去向同步', async ({ page }) 
 2022.09 – 2026.06
 • GPA 3.6/4.0`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
   await expect(page.locator('.imp-inbox')).toContainText('无法归类：一段说明');
   await page.locator('.imp-inbox select').selectOption({ label: '教育经历' });
   await expect(page.locator('.imp-inbox')).toHaveCount(0);
@@ -266,12 +289,18 @@ test('导出前守关：待整理内容存在时先确认，取消不导出', as
 2022.09 – 2026.06
 • GPA 3.6/4.0`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
-  await page.getByRole('button', { name: '导入并打开' }).click();
+  await page.getByRole('button', { name: '直接导入' }).click();
   await expect(page.locator('.ProseMirror')).toBeVisible();
   await page.getByRole('button', { name: '文件' }).click();
   await page.getByRole('menuitem', { name: 'PDF（定稿版）' }).click();
   await expect(page.locator('.guard-box')).toContainText('导出前检查');
   await expect(page.locator('.guard-box')).toContainText('待整理内容');
+  await page.locator('.guard-box').getByRole('button', { name: '去处理' }).click();
+  await expect(page.locator('.guard-box')).toHaveCount(0);
+  await expect(page.locator('section[data-type="fl-section"][data-section-type="inbox"]')).toBeVisible();
+  await page.getByRole('button', { name: '文件' }).click();
+  await page.getByRole('menuitem', { name: 'PDF（定稿版）' }).click();
+  await expect(page.locator('.guard-box')).toBeVisible();
   await page.locator('.guard-box').getByRole('button', { name: '取消' }).click();
   await expect(page.locator('.guard-box')).toHaveCount(0);
 });

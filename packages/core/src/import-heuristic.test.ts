@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ImportBlock, ImportContext } from './import.js';
-import { structureHeuristic } from './import-heuristic.js';
+import { heuristicStructurer, structureHeuristic } from './import-heuristic.js';
 
 const ctx = (over: Partial<ImportContext> = {}): ImportContext => ({
   sourcePages: 1,
@@ -66,7 +66,26 @@ describe('启发式结构器：姓名/标题', () => {
     expect(basic.fields.find((f) => f.label === '联系方式')!.value).toBe('139-0000-0000');
     expect(draft.inbox.some((x) => x.text.includes('138-0000-0000'))).toBe(true);
     expect(draft.raw.find((r) => r.id === 'b2')!.dest).toBe('待整理内容');
-    expect(draft.issues.some((i) => i.kind === 'duplicate-contact')).toBe(true);
+    expect(draft.issues.filter((i) => i.kind === 'duplicate-contact')).toHaveLength(1);
+    expect(draft.issues.filter((i) => i.kind === 'unclassified' && i.blockIds?.includes('b2'))).toHaveLength(0);
+  });
+
+  it('页头姓名/求职意向与显式字段不同：显式字段优先，页头那条进待整理不静默丢', () => {
+    const blocks = [
+      b('b1', '个人简历'),
+      b('b2', '张三'),
+      b('b3', '前端工程师'),
+      b('b4', '基本信息'),
+      b('b5', '姓名：李四'),
+      b('b6', '求职意向：后端工程师'),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    expect(draft.title).toBe('个人简历');
+    expect(draft.profile.name).toBe('李四');
+    expect(draft.profile.headline).toBe('后端工程师');
+    expect(draft.inbox.map((x) => x.text)).toEqual(expect.arrayContaining(['张三', '前端工程师']));
+    expect(draft.raw.find((r) => r.id === 'b2')!.dest).toBe('待整理内容');
+    expect(draft.raw.find((r) => r.id === 'b3')!.dest).toBe('待整理内容');
   });
 
   it('只有页头联系方式：进入 profile.contactLine，不重复造 basic 字段', () => {
@@ -122,5 +141,14 @@ describe('启发式结构器：分区/条目/技能/原文去向', () => {
     expect(d.sourcePages).toBe(3);
     expect(d.extractedPages).toBe(2);
     expect(d.issues.some((i) => i.kind === 'no-text-page' && i.page === 2)).toBe(true);
+  });
+});
+
+describe('ImportStructurer 接口留槽', () => {
+  it('heuristicStructurer 通过 Promise 接口返回同一草稿，m3.5 可替换为异步 LLM', async () => {
+    const blocks = [b('b1', '张三'), b('b2', '教育经历'), b('b3', '华中科技大学')];
+    const draft = await heuristicStructurer.structure(blocks, ctx());
+    expect(draft.profile.name).toBe('张三');
+    expect(draft.sections.some((s) => s.title === '教育经历')).toBe(true);
   });
 });

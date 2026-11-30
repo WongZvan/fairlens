@@ -130,14 +130,10 @@ export interface ImportContext {
   warnings?: ImportIssue[];
 }
 
-/** 结构化接口（m1.7 唯一实现=heuristic；m3.5 可加 LLM） */
+/**
+ * 结构化接口（m1.7 唯一实现=heuristic；m3.5 可加 LLM）。
+ * 返回 Promise 以容纳未来的异步 LLM 实现；启发式实现内部同步完成。
+ */
 export interface ImportStructurer {
-  structure(blocks: ImportBlock[], ctx: ImportContext): ImportDraft;
-}
-
-export interface ImportConvertOptions {
-  /** 生成 12 位 id（桌面端用 nanoid；core 测试可注入） */
-  newId: () => string;
-  /** 默认模板 */
-  templateId?: string;
+  structure(blocks: ImportBlock[], ctx: ImportContext): Promise<ImportDraft>;
 }

@@ -11,12 +11,20 @@ function textOf(el: Element): string {
   return (el.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
-export async function parseDocx(arrayBuffer: ArrayBuffer): Promise<ImportParseResult> {
-  const result = await mammoth.convertToHtml({ arrayBuffer });
-  const doc = new DOMParser().parseFromString(result.value, 'text/html');
+/** 列表项只取自身文字，嵌套列表单独成块（否则父项会把子项文字吞掉再重复一遍） */
+function listItemText(li: Element): string {
+  const clone = li.cloneNode(true) as Element;
+  for (const nested of Array.from(clone.querySelectorAll('ul,ol'))) nested.remove();
+  return textOf(clone);
+}
+
+/** mammoth HTML → 白名单块（纯函数，便于单测；字体/颜色/脚本不进入模型） */
+export function blocksFromHtml(html: string): ImportParseResult {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
   const blocks: ImportBlock[] = [];
   let order = 0;
-  let images = 0;
+  // 先数全文档图片（表格单元格里的图片也要计入，图片文字一律不导入）
+  const images = doc.body.querySelectorAll('img').length;
 
   const push = (text: string, kind: ImportBlock['kind'], depth?: 0 | 1 | 2) => {
     const value = text.replace(BULLET_AT_START, '').trim();
@@ -31,12 +39,23 @@ export async function parseDocx(arrayBuffer: ArrayBuffer): Promise<ImportParseRe
     });
   };
 
+  const walkList = (list: Element, depth: 0 | 1 | 2) => {
+    const level = Math.min(2, depth) as 0 | 1 | 2;
+    for (const li of Array.from(list.children)) {
+      if (li.tagName.toLowerCase() !== 'li') continue;
+      push(listItemText(li), 'bullet', level);
+      for (const nested of Array.from(li.children)) {
+        const tag = nested.tagName.toLowerCase();
+        if (tag === 'ul' || tag === 'ol') walkList(nested, Math.min(2, level + 1) as 0 | 1 | 2);
+      }
+    }
+  };
+
   const walk = (el: Element, depth: 0 | 1 | 2 = 0) => {
     for (const child of Array.from(el.children)) {
       const tag = child.tagName.toLowerCase();
       if (tag === 'script' || tag === 'style') continue;
       if (tag === 'img') {
-        images += 1;
         continue;
       }
       if (/^h[1-6]$/.test(tag)) {
@@ -44,15 +63,7 @@ export async function parseDocx(arrayBuffer: ArrayBuffer): Promise<ImportParseRe
         continue;
       }
       if (tag === 'ul' || tag === 'ol') {
-        const nextDepth = Math.min(2, depth + 1) as 0 | 1 | 2;
-        for (const li of Array.from(child.children)) {
-          if (li.tagName.toLowerCase() !== 'li') continue;
-          push(textOf(li), 'bullet', nextDepth);
-          // 列表项内可能还有子列表；文本已并入本项，子列表再单独遍历
-          for (const nested of Array.from(li.children)) {
-            if (['ul', 'ol'].includes(nested.tagName.toLowerCase())) walk(nested, nextDepth);
-          }
-        }
+        walkList(child, Math.min(2, depth + 1) as 0 | 1 | 2);
         continue;
       }
       if (tag === 'table') {
@@ -85,4 +96,9 @@ export async function parseDocx(arrayBuffer: ArrayBuffer): Promise<ImportParseRe
       }]
     : [];
   return { blocks, sourcePages: 1, extractedPages: 1, noTextPages: [], warnings };
+}
+
+export async function parseDocx(arrayBuffer: ArrayBuffer): Promise<ImportParseResult> {
+  const result = await mammoth.convertToHtml({ arrayBuffer });
+  return blocksFromHtml(result.value);
 }

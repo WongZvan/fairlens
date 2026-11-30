@@ -372,16 +372,26 @@ function mergeProfile(builder: Builder, preamble: ImportBlock[]): DraftProfile |
 
   if (titleLine) builder.setDest([titleLine.block.id], '文档标题');
   if (nameLine) {
-    // 只有不存在显式姓名字段时才把页头名字落成姓名
-    if (!basic.fields.some((f) => f.label === '姓名')) {
+    const basicName = basic.fields.find((f) => f.label === '姓名');
+    if (!basicName) {
       builder.addField(basic, nameLine.block, '姓名', nameLine.text);
+    } else if (norm(basicName.value) === norm(nameLine.text)) {
+      // 与显式字段同值：已由 basic 姓名表示
+      builder.setDest([nameLine.block.id], basic.title);
     } else {
-      // 显式姓名字段优先：页头首行成为文档标题（若有标题行则不重复）
-      if (!titleLine) builder.setDest([nameLine.block.id], '文档标题');
+      // 显式姓名字段优先；页头不同的姓名不能静默丢，进待整理并保留原文
+      builder.addInbox(nameLine.block, '页头姓名与基本信息里的姓名不同，未采用页头这条（原文保留）');
     }
   }
-  if (headlineLine && !basic.fields.some((f) => f.label === '求职意向')) {
-    builder.addField(basic, headlineLine.block, '求职意向', headlineLine.text);
+  if (headlineLine) {
+    const basicHeadline = basic.fields.find((f) => f.label === '求职意向');
+    if (!basicHeadline) {
+      builder.addField(basic, headlineLine.block, '求职意向', headlineLine.text);
+    } else if (norm(basicHeadline.value) === norm(headlineLine.text)) {
+      builder.setDest([headlineLine.block.id], basic.title);
+    } else {
+      builder.addInbox(headlineLine.block, '页头求职意向与基本信息里的求职意向不同，未采用页头这条（原文保留）');
+    }
   }
 
   const basicContactField = basic.fields.find((f) => f.label === '联系方式');
@@ -392,7 +402,7 @@ function mergeProfile(builder: Builder, preamble: ImportBlock[]): DraftProfile |
     } else if (norm(c.text) === norm(basicContactField.value)) {
       builder.setDest([c.block.id], basic.title);
     } else {
-      builder.addInbox(c.block, '页头联系方式与基本信息里的联系方式不同，未采用页头这条（原文保留）');
+      builder.addInbox(c.block);
       builder.issues.push({
         id: `duplicate-contact-${c.block.id}`,
         kind: 'duplicate-contact',
@@ -417,4 +427,6 @@ function mergeProfile(builder: Builder, preamble: ImportBlock[]): DraftProfile |
   return { name: '' };
 }
 
-export const heuristicStructurer: ImportStructurer = { structure: structureHeuristic };
+export const heuristicStructurer: ImportStructurer = {
+  structure: async (blocks, ctx) => structureHeuristic(blocks, ctx),
+};

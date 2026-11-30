@@ -17,9 +17,12 @@ export interface ConfirmDialogProps {
   pending?: boolean;
   /** 失败信息：显示在框内，按钮恢复可点 */
   error?: string | null;
+  /** 可选第三动作（导出前守关「去处理」；不传则保持两键） */
+  secondaryLabel?: string;
+  onSecondary?: () => void;
 }
 
-export function ConfirmDialog({ open, title, body, confirmLabel, onConfirm, onClose, pending = false, error }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, body, confirmLabel, onConfirm, onClose, pending = false, error, secondaryLabel, onSecondary }: ConfirmDialogProps) {
   const { t } = useTranslation();
   return (
     <Overlay
@@ -34,6 +37,9 @@ export function ConfirmDialog({ open, title, body, confirmLabel, onConfirm, onCl
       <p className="muted">{body}</p>
       {error && <p className="guard-error">{error}</p>}
       <div className="guard-actions">
+        {secondaryLabel && onSecondary && (
+          <button type="button" className="m-btn" disabled={pending} onClick={onSecondary}>{secondaryLabel}</button>
+        )}
         <button type="button" className="m-btn primary" disabled={pending} onClick={onConfirm}>
           {pending ? t('saveStatus.saving') : confirmLabel}
         </button>

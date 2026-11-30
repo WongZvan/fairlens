@@ -70,13 +70,15 @@ export function AppShell() {
   }, []);
 
   // m1.8（#129）：编辑器由库页显式打开；这里不再自动选“最近一份”，更不播种示例
-  const openResume = (id: string) => {
-    void (async () => {
-      const result = await useEditorDoc.getState().openResume(id);
-      if (result === 'ok') setView('editor');
-      else if (result === 'error') toast(t('library.openFailed'));
-      // superseded：已被更晚的打开请求超越，静默
-    })();
+  const openResume = async (id: string): Promise<boolean> => {
+    const result = await useEditorDoc.getState().openResume(id);
+    if (result === 'ok') {
+      setView('editor');
+      return true;
+    }
+    if (result === 'error') toast(t('library.openFailed'));
+    // superseded：已被更晚的打开请求超越，静默
+    return false;
   };
 
   // #109：激活后一次性修复历史坏数据（旧换序缺陷写入的 null 条目/空 runs）
@@ -93,7 +95,7 @@ export function AppShell() {
   /** #125：导出中（禁用导出项，防连点） */
   const [exporting, setExporting] = useState(false);
   /** m1.7：导出前检查（待整理内容/超建议上限）；确认后强制导出 */
-  const [exportCheck, setExportCheck] = useState<{ id: 'file.export-pdf' | 'file.export-archive'; warnings: string[] } | null>(null);
+  const [exportCheck, setExportCheck] = useState<{ id: 'file.export-pdf' | 'file.export-archive'; warnings: string[]; target?: string } | null>(null);
   const exportForceRef = useRef(false);
   /** #125：最近一次导出的文件路径（状态栏「打开所在文件夹」10 秒后自动消失） */
   const [lastExportPath, setLastExportPath] = useState<string | null>(null);
@@ -136,17 +138,22 @@ export function AppShell() {
         const warnings: string[] = [];
         // .fairlens 是备份语义：保留全部数据，不做“成品会遗漏”的警告
         const isArchive = id === 'file.export-archive';
+        let target: string | undefined;
         const inbox = !isArchive ? doc.sections.find((s) => s.type === 'inbox') : undefined;
-        if (inbox && inbox.entries.length) warnings.push(t('menu.exportPendingInbox', { count: inbox.entries.length }));
+        if (inbox && inbox.entries.length) {
+          warnings.push(t('menu.exportPendingInbox', { count: inbox.entries.length }));
+          target = 'inbox';
+        }
         const manifest = isArchive ? undefined : getBuiltinTemplate(doc.templateId)?.manifest;
         for (const section of isArchive ? [] : doc.sections) {
           const rule = manifest?.sections.find((r) => r.type === section.type);
           if (rule && section.entries.length > rule.maxEntries) {
             warnings.push(t('menu.exportPendingOver', { section: section.title, count: section.entries.length, max: rule.maxEntries }));
+            target ??= section.id;
           }
         }
         if (warnings.length) {
-          setExportCheck({ id, warnings });
+          setExportCheck({ id, warnings, target });
           return;
         }
       }
@@ -360,7 +367,7 @@ export function AppShell() {
         <ImportWizard
           initialText={importSeed ?? undefined}
           onClose={() => { setImportSeed(null); setView('library'); }}
-          onImported={(id) => { setImportSeed(null); openResume(id); }}
+          onImported={async (id) => { setImportSeed(null); return openResume(id); }}
         />
       ) : (
         <EditorMockup />
@@ -385,6 +392,16 @@ export function AppShell() {
           if (!check) return;
           exportForceRef.current = true;
           handleAction(check.id);
+        }}
+        secondaryLabel={t('menu.exportReview')}
+        onSecondary={() => {
+          const check = exportCheck;
+          setExportCheck(null);
+          if (!check?.target) return;
+          const selector = check.target === 'inbox'
+            ? 'section[data-type="fl-section"][data-section-type="inbox"]'
+            : `section[data-type="fl-section"][data-block-id="${check.target}"]`;
+          document.querySelector(selector)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
         }}
         onClose={() => setExportCheck(null)}
       />
