@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ImportBlock, ImportContext } from './import.js';
-import { heuristicStructurer, structureHeuristic } from './import-heuristic.js';
+import { heuristicStructurer, parseDateRangeText, structureHeuristic } from './import-heuristic.js';
 
 const ctx = (over: Partial<ImportContext> = {}): ImportContext => ({
   sourcePages: 1,
@@ -86,6 +86,60 @@ describe('启发式结构器：姓名/标题', () => {
     expect(draft.inbox.map((x) => x.text)).toEqual(expect.arrayContaining(['张三', '前端工程师']));
     expect(draft.raw.find((r) => r.id === 'b2')!.dest).toBe('待整理内容');
     expect(draft.raw.find((r) => r.id === 'b3')!.dest).toBe('待整理内容');
+  });
+
+  it('页头手机+邮箱且无基本信息标题：两条都进 profile.contactLine，不静默丢', () => {
+    const blocks = [
+      b('b1', '张三'),
+      b('b2', '电话：138-0000-0000'),
+      b('b3', '邮箱：zhang@example.com'),
+      b('b4', '教育经历'),
+      b('b5', '华中科技大学 · 软件工程 · 本科'),
+      b('b6', '2022.09 – 2026.06'),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    expect(draft.profile.name).toBe('张三');
+    expect(draft.profile.contactLine).toContain('138-0000-0000');
+    expect(draft.profile.contactLine).toContain('zhang@example.com');
+    expect(draft.inbox).toHaveLength(0);
+    expect(draft.issues).toHaveLength(0);
+    expect(draft.raw.find((r) => r.id === 'b2')!.dest).toBe('基本信息');
+    expect(draft.raw.find((r) => r.id === 'b3')!.dest).toBe('基本信息');
+  });
+
+  it('无基本信息标题时显式姓名/意向优先，裸页头姓名冲突进待整理', () => {
+    const blocks = [
+      b('b1', '张三'),
+      b('b2', '姓名：李四'),
+      b('b3', '求职意向：后端工程师'),
+      b('b4', '教育经历'),
+      b('b5', '华中科技大学 · 软件工程 · 本科'),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    expect(draft.profile.name).toBe('李四');
+    expect(draft.profile.headline).toBe('后端工程师');
+    expect(draft.inbox.some((x) => x.text === '张三')).toBe(true);
+  });
+
+  it('日期解析支持年月内部连字符与区间分隔符', () => {
+    expect(parseDateRangeText('2024-01 – 2024-06')).toEqual({ start: '2024-01', end: '2024-06' });
+    expect(parseDateRangeText('2024-01 - 2024-06')).toEqual({ start: '2024-01', end: '2024-06' });
+    expect(parseDateRangeText('2024.01 – 至今')).toEqual({ start: '2024.01', ongoing: true });
+    expect(parseDateRangeText('2024-2026')).toEqual({ start: '2024', end: '2026' });
+  });
+
+  it('条目行含 2024-01 – 2024-06：日期整体剥离，剩余片段不拼进职位', () => {
+    const blocks = [
+      b('b1', '教育经历'),
+      b('b2', '华中科技大学 · 软件工程 2024-01 – 2024-06'),
+      b('b3', '• GPA 3.6/4.0', 'bullet'),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const entry = draft.sections.find((s) => s.type === 'education')!.entries[0]!;
+    expect(entry.org).toBe('华中科技大学');
+    expect(entry.role).toBe('软件工程');
+    expect(entry.start).toBe('2024-01');
+    expect(entry.end).toBe('2024-06');
   });
 
   it('只有页头联系方式：进入 profile.contactLine，不重复造 basic 字段', () => {

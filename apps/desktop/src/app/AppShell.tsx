@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LogicalSize } from '@tauri-apps/api/dpi';
 import { Trans, useTranslation } from 'react-i18next';
@@ -24,6 +24,7 @@ import { buildArchiveRecord, exportArchive, exportPdf, revealInFolder } from '..
 import { isNameMissing } from '../lib/export-guard.js';
 import type { MenuActionId } from './menu-model.js';
 import { getBuiltinTemplate } from '../features/templates/builtin-registry.js';
+import { importSession } from '../stores/import-session.js';
 
 /** 应用壳：标题栏 + 主区（路由骨架 library|editor；dev 面路由 m4/m5 懒加载挂载） */
 export function AppShell() {
@@ -35,6 +36,11 @@ export function AppShell() {
   /** #127：快捷键速查（视图菜单 / `?`） */
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [guard, setGuard] = useState<{ mode: CloseGuardMode; intent: CloseIntent } | null>(null);
+  const importActive = useSyncExternalStore(importSession.subscribe, importSession.isActive, importSession.isActive);
+  // 导入写入完成/取消后，若关闭保护框仍停在校验态，自动撤下（不覆盖手动保存等其他保护）
+  useEffect(() => {
+    if (!importActive && guard?.mode === 'unfinished') setGuard(null);
+  }, [importActive, guard]);
   const activated = useLicense((s) => s.activated);
   const hydrated = useLicense((s) => s.hydrated);
   const isTauri = '__TAURI_INTERNALS__' in globalThis;

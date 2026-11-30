@@ -115,6 +115,7 @@ export default {
     saveErrorNote: '最近的修改没能写入磁盘；关闭会丢失这些修改。',
     retrySaveClose: '重试保存并关闭',
     closeAnyway: '仍然关闭',
+    writingNote: '导入正在写入，请等结果出来后再关闭或丢弃。',
   },
   snapshot: {
     title: '快照',
@@ -326,6 +327,7 @@ export default {
     date: '起止时间',
     discardTitle: '放弃本次导入？',
     discardBody: '已解析和修改的内容不会保存，也不会创建简历。',
+    discardSourceBody: '已输入或选择的内容不会保存，也不会创建简历。',
     discardAction: '放弃并返回库',
     importFailed: '创建失败，请重试',
     importFailedDetail: '创建失败：{{reason}}',

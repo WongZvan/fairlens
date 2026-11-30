@@ -38,6 +38,16 @@ const SECTION_ALIASES: Record<string, { type: string; title: string }> = {
 const TITLE_LIKE = /^(个人简历|求职简历|简历|resume|cv)$/i;
 const CONTACT_LIKE = /(\d{2,}|@|电话|手机|邮箱|联系方式|微信|地址|现居|所在地)/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_IN_TEXT = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+
+/** 联系方式按类型归一：邮箱优先；电话取数字；其余按原文。用于“同类型值冲突才进待整理”。 */
+function contactKey(text: string): { kind: 'email' | 'phone' | 'other'; key: string } {
+  const email = norm(text).match(EMAIL_IN_TEXT)?.[0]?.toLowerCase();
+  if (email) return { kind: 'email', key: email };
+  const digits = norm(text).replace(/\D/g, '');
+  if (digits.length >= 6) return { kind: 'phone', key: digits };
+  return { kind: 'other', key: norm(text).toLowerCase() };
+}
 
 const norm = (text: string) => text.replace(/\s+/g, ' ').trim();
 const keyOf = (text: string) => {
@@ -45,8 +55,9 @@ const keyOf = (text: string) => {
   return m ? { label: norm(m[1]!), value: norm(m[2]!) } : null;
 };
 
-const DATE_RANGE =
-  /((?:19|20)\d{2}(?:[./年]\d{1,2}月?(?:[./]\d{1,2})?)?)\s*(?:[–—\-~至到]\s*((?:19|20)\d{2}(?:[./年]\d{1,2}月?(?:[./]\d{1,2})?)?|至今|现在))?/;
+/** 年月内部允许 `-`（2024-01），区间分隔符另含 en dash/波浪/至到 */
+const YM = '(?:19|20)\\d{2}(?:[./年-](?:0?[1-9]|1[0-2])月?(?:[./-](?:0?[1-9]|[12]\\d|3[01]))?)?';
+const DATE_RANGE = new RegExp(`(${YM})(?![0-9])\\s*(?:[–—\\-~至到]\\s*(${YM}|至今|现在))?`);
 
 export function parseDateRangeText(text: string): { start?: string; end?: string; ongoing?: boolean } | null {
   const m = norm(text).match(DATE_RANGE);
@@ -292,10 +303,7 @@ export function structureHeuristic(blocks: ImportBlock[], ctx: ImportContext): I
   }
 
   // 2) 页头/标题/姓名（显式「姓名」字段优先；空值也算显式）
-  const profile = mergeProfile(builder, preamble);
-  if (profile) {
-    // mergeProfile 已把页头信息落到 basic 或 inbox
-  }
+  const headerContacts = mergeProfile(builder, preamble);
 
   // 3) 基础字段兜底：确保 basic 分区与「姓名」字段存在
   let basic = builder.sections.find((s) => s.type === 'basic');
@@ -310,16 +318,13 @@ export function structureHeuristic(blocks: ImportBlock[], ctx: ImportContext): I
   const nameFieldValue = basic.fields.find((f) => f.label === '姓名')?.value ?? '';
   const headlineValue = basic.fields.find((f) => f.label === '求职意向')?.value;
   const basicContact = basic.fields.find((f) => f.label === '联系方式')?.value;
-  const headerContact = preambleContact(preamble);
+  const contactParts = [basicContact, ...headerContacts].filter((x): x is string => !!x).map(norm);
   const finalProfile: DraftProfile = {
     name: nameFieldValue,
     ...(headlineValue ? { headline: headlineValue } : {}),
-    // 基本信息联系方式优先；没有时用页头那条；两者不同时页头那条已在 inbox
-    ...(basicContact || headerContact ? { contactLine: basicContact || headerContact! } : {}),
+    // 基本信息联系方式优先；页头兼容项（如邮箱）合并保留，真正冲突项已在 inbox
+    ...(contactParts.length ? { contactLine: contactParts.join(' · ') } : {}),
   };
-  if (!basic.fields.some((f) => f.label === '联系方式') && !headerContact) {
-    // 无联系方式不造字段
-  }
 
   // 标题：页头首行若为「个人简历」等只作文档标题，不参与姓名
   const title = preambleTitle(preamble, finalProfile.name);
@@ -345,45 +350,64 @@ function preambleTitle(preamble: ImportBlock[], name: string): string {
   return name || '导入的简历';
 }
 
-function preambleContact(preamble: ImportBlock[]): string | null {
-  const line = preamble.map((b) => norm(b.text)).find((t) => CONTACT_LIKE.test(t) || EMAIL.test(t));
-  return line || null;
-}
-
 /**
  * 页头合并：姓名/意向/联系方式 → basic 字段或 profile；
  * 双联系方式：basic 已有联系方式时，页头那条进待整理并标 duplicate-contact。
  */
-function mergeProfile(builder: Builder, preamble: ImportBlock[]): DraftProfile | null {
-  if (!preamble.length) return null;
+/**
+ * 页头合并：先落显式 key:value 字段，再推断裸姓名/意向；联系方式按类型合并，
+ * 同类型不同值才进待整理并标 duplicate-contact。返回已合并进 profile 的页头联系方式。
+ */
+function mergeProfile(builder: Builder, preamble: ImportBlock[]): string[] {
+  if (!preamble.length) return [];
   let basic = builder.sections.find((s) => s.type === 'basic');
   if (!basic) {
     basic = { id: 'section-basic', type: 'basic', title: '基本信息', fields: [], entries: [] };
     builder.sections.unshift(basic);
   }
   const lines = preamble.map((b) => ({ block: b, text: norm(b.text) })).filter((x) => x.text);
-  if (!lines.length) return null;
+  if (!lines.length) return [];
 
+  const used = new Set<string>();
   const titleLine = lines.find((x) => TITLE_LIKE.test(x.text) && !CONTACT_LIKE.test(x.text));
+  if (titleLine) {
+    builder.setDest([titleLine.block.id], '文档标题');
+    used.add(titleLine.block.id);
+  }
   const nonTitle = lines.filter((x) => !TITLE_LIKE.test(x.text));
   const contacts = nonTitle.filter((x) => CONTACT_LIKE.test(x.text) || EMAIL.test(x.text));
-  const nameLine = nonTitle.find((x) => !CONTACT_LIKE.test(x.text) && !keyOf(x.text));
-  const headlineLine = nonTitle.find((x) => x !== nameLine && !CONTACT_LIKE.test(x.text) && !keyOf(x.text));
+  const keyLines = nonTitle.filter((x) => !contacts.includes(x) && keyOf(x.text));
+  const nameLine = nonTitle.find((x) => !contacts.includes(x) && !keyOf(x.text));
+  const headlineLine = nonTitle.find((x) => x !== nameLine && !contacts.includes(x) && !keyOf(x.text));
 
-  if (titleLine) builder.setDest([titleLine.block.id], '文档标题');
+  // 1) 显式 key:value 先落位（包括无「基本信息」标题时的「姓名：张三」）
+  for (const line of keyLines) {
+    const kv = keyOf(line.text)!;
+    used.add(line.block.id);
+    const existing = basic.fields.find((f) => f.label === kv.label);
+    if (!existing) {
+      builder.addField(basic, line.block, kv.label, kv.value);
+    } else if (norm(existing.value) === norm(kv.value)) {
+      builder.setDest([line.block.id], basic.title);
+    } else {
+      builder.addInbox(line.block, `页头「${kv.label}」与基本信息里的${kv.label}不同，未采用页头这条（原文保留）`);
+    }
+  }
+
+  // 2) 显式字段优先，再考虑裸姓名/意向；冲突项进待整理
   if (nameLine) {
+    used.add(nameLine.block.id);
     const basicName = basic.fields.find((f) => f.label === '姓名');
     if (!basicName) {
       builder.addField(basic, nameLine.block, '姓名', nameLine.text);
     } else if (norm(basicName.value) === norm(nameLine.text)) {
-      // 与显式字段同值：已由 basic 姓名表示
       builder.setDest([nameLine.block.id], basic.title);
     } else {
-      // 显式姓名字段优先；页头不同的姓名不能静默丢，进待整理并保留原文
       builder.addInbox(nameLine.block, '页头姓名与基本信息里的姓名不同，未采用页头这条（原文保留）');
     }
   }
   if (headlineLine) {
+    used.add(headlineLine.block.id);
     const basicHeadline = basic.fields.find((f) => f.label === '求职意向');
     if (!basicHeadline) {
       builder.addField(basic, headlineLine.block, '求职意向', headlineLine.text);
@@ -394,14 +418,24 @@ function mergeProfile(builder: Builder, preamble: ImportBlock[]): DraftProfile |
     }
   }
 
-  const basicContactField = basic.fields.find((f) => f.label === '联系方式');
+  // 3) 联系方式：同类型同值=已表示；不同类型（手机+邮箱）合并；同类型不同值=冲突进待整理
+  const headerContacts: string[] = [];
+  const baseContact = basic.fields.find((f) => f.label === '联系方式');
+  const seen = new Map<string, string>();
+  if (baseContact && norm(baseContact.value)) {
+    const base = contactKey(baseContact.value);
+    seen.set(`${base.kind}:${base.key}`, baseContact.value);
+  }
   for (const c of contacts) {
-    if (!basicContactField) {
-      // 页头联系方式作为 profile.contactLine 使用（不重复造 basic 字段）
-      builder.setDest([c.block.id], '基本信息');
-    } else if (norm(c.text) === norm(basicContactField.value)) {
+    used.add(c.block.id);
+    const info = contactKey(c.text);
+    const key = `${info.kind}:${info.key}`;
+    if (seen.has(key)) {
       builder.setDest([c.block.id], basic.title);
-    } else {
+      continue;
+    }
+    const conflicts = info.kind !== 'other' && [...seen.keys()].some((k) => k.startsWith(`${info.kind}:`));
+    if (conflicts) {
       builder.addInbox(c.block);
       builder.issues.push({
         id: `duplicate-contact-${c.block.id}`,
@@ -410,21 +444,21 @@ function mergeProfile(builder: Builder, preamble: ImportBlock[]): DraftProfile |
         blockIds: [c.block.id],
       });
       builder.setDest([c.block.id], '待整理内容');
+      continue;
     }
+    seen.set(key, c.text);
+    headerContacts.push(c.text);
+    builder.setDest([c.block.id], basic.title);
   }
 
-  // 其余页头行（第 4 行及以后）进入基本信息附加信息，不丢
-  const used = new Set([titleLine?.block.id, nameLine?.block.id, headlineLine?.block.id, ...contacts.map((c) => c.block.id)].filter(Boolean));
+  // 4) 其余页头行：key:value 已落；裸行仍进「附加信息」，不丢
   for (const x of lines) {
     if (used.has(x.block.id)) continue;
-    if (keyOf(x.text)) {
-      const kv = keyOf(x.text)!;
-      builder.addField(basic, x.block, kv.label, kv.value);
-    } else {
-      builder.addField(basic, x.block, '附加信息', x.text);
-    }
+    const kv = keyOf(x.text);
+    if (kv) builder.addField(basic, x.block, kv.label, kv.value);
+    else builder.addField(basic, x.block, '附加信息', x.text);
   }
-  return { name: '' };
+  return headerContacts;
 }
 
 export const heuristicStructurer: ImportStructurer = {

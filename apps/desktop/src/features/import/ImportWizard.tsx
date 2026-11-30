@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { heuristicStructurer, type ImportDraft, type ImportIssue, type ImportParseResult } from '@fairlens/core';
+import { heuristicStructurer, parseDateRangeText, type DraftEntry, type ImportDraft, type ImportIssue, type ImportParseResult } from '@fairlens/core';
 import { ConfirmDialog } from '../../app/ConfirmDialog.js';
 import { Overlay } from '../../app/Overlay.js';
 import { toast } from '../../app/Toast.js';
@@ -19,6 +19,25 @@ import './import.css';
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const isTauri = '__TAURI_INTERNALS__' in globalThis;
+
+function dateDisplay(entry: DraftEntry): string {
+  if (!entry.start) return '';
+  return `${entry.start}${entry.end ? ` – ${entry.end}` : entry.ongoing ? ' – 至今' : ''}`;
+}
+
+/** 提交时解析日期文本；识不出年月则按自由文本保留（#122 日期为自由字符串） */
+function applyDateInput(entry: DraftEntry, text: string): void {
+  const parsed = parseDateRangeText(text);
+  if (parsed) {
+    entry.start = parsed.start;
+    entry.end = parsed.end;
+    entry.ongoing = parsed.ongoing;
+    return;
+  }
+  entry.start = text.trim() || undefined;
+  entry.end = undefined;
+  entry.ongoing = false;
+}
 
 export interface ImportWizardProps {
   initialText?: string;
@@ -40,12 +59,29 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [activeNav, setActiveNav] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  /** 日期输入中的原始文本：输入过程不解析，失焦/导入时再提交，避免把 2024-01 改成 2024 */
+  const [dateDrafts, setDateDrafts] = useState<Record<string, string>>({});
+  const [rawFocusPage, setRawFocusPage] = useState<number | null>(null);
+  /** 已创建记录 id：即使打开失败也不允许再次点击导入造成第二份 */
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const createdRef = useRef<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    importSession.setActive(step !== 'source' && !!draft);
-    return () => importSession.setActive(false);
-  }, [step, draft]);
+    // 来源页有内容也算未完成：顶部返回/底部取消/关窗都要先确认
+    importSession.setActive((step !== 'source' && !!draft) || (step === 'source' && !!paste.trim()));
+  }, [step, draft, paste]);
+  useEffect(() => () => {
+    importSession.setActive(false);
+    importSession.setWriting(false);
+  }, []);
+  useEffect(() => {
+    if (!rawOpen || rawFocusPage == null) return;
+    const el = document.querySelector<HTMLElement>(`.imp-raw-win [data-raw-page="${rawFocusPage}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.focus({ preventScroll: true });
+  }, [rawOpen, rawFocusPage]);
 
   const acceptResult = async (result: ImportParseResult) => {
     if (!result.blocks.length) {
@@ -185,6 +221,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
     hint?: string;
     target: string;
     mode?: JumpMode;
+    rawPage?: number;
   }
 
   const enterReview = () => {
@@ -198,8 +235,9 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
     else enterReview();
   };
 
-  const jumpTo = (target: string, mode: JumpMode) => {
+  const jumpTo = (target: string, mode: JumpMode, rawPage?: number) => {
     if (mode === 'raw') {
+      setRawFocusPage(rawPage ?? null);
       setRawOpen(true);
       return;
     }
@@ -236,7 +274,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
     const rows: IssueRow[] = [];
     const unclassified = draft.issues.filter((i) => i.kind === 'unclassified');
     if (unclassified.length) {
-      const details = unclassified.map((i) => i.message).filter(Boolean);
+      const details = [...new Set(unclassified.map((i) => i.message).filter(Boolean))];
       rows.push({
         key: 'unclassified',
         title: unclassified.length === 1
@@ -254,11 +292,11 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
         continue;
       }
       if (issue.kind === 'no-text-page') {
-        rows.push({ key: issue.id, title: issue.message, hint: t('import.noTextPageHint'), target: 'raw', mode: 'raw' });
+        rows.push({ key: issue.id, title: issue.message, hint: t('import.noTextPageHint'), target: 'raw', mode: 'raw', rawPage: issue.page });
         continue;
       }
       const target = issueTarget(issue);
-      rows.push({ key: issue.id, title: issue.message, target: target.target, mode: target.mode });
+      rows.push({ key: issue.id, title: issue.message, target: target.target, mode: target.mode, rawPage: issue.page });
     }
     if (draft.inbox.length && !rows.some((r) => r.target === 'inbox')) {
       rows.push({
@@ -300,6 +338,8 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
       if (!block) return;
       if (targetId === 'discard') {
         d.inbox = d.inbox.filter((b) => b.id !== blockId);
+        const ids = new Set(block.blockIds);
+        d.issues = d.issues.filter((i) => !i.blockIds?.some((id) => ids.has(id)));
         for (const id of block.blockIds) {
           const raw = d.raw.find((r) => r.id === id);
           if (raw) raw.dest = '已丢弃';
@@ -326,6 +366,8 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
         });
       }
       d.inbox = d.inbox.filter((b) => b.id !== blockId);
+      const ids = new Set(block.blockIds);
+      d.issues = d.issues.filter((i) => !i.blockIds?.some((id) => ids.has(id)));
       for (const id of block.blockIds) {
         const raw = d.raw.find((r) => r.id === id);
         if (raw) raw.dest = target.title;
@@ -333,18 +375,33 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
     });
   };
 
+  const draftWithDateEdits = (source: ImportDraft): ImportDraft => {
+    if (!Object.keys(dateDrafts).length) return source;
+    const next = structuredClone(source);
+    for (const section of next.sections) {
+      for (const entry of section.entries) {
+        const text = dateDrafts[entry.id];
+        if (text !== undefined) applyDateInput(entry, text);
+      }
+    }
+    return next;
+  };
+
   const doImport = async () => {
-    if (!draft || busy) return;
+    if (!draft || busy || createdRef.current) return;
     setImportError(null);
     setBusy(true);
+    importSession.setWriting(true);
     try {
-      const doc = toResumeDoc(draft, { newId: nanoid });
+      const doc = toResumeDoc(draftWithDateEdits(draft), { newId: nanoid });
       const title = draft.title.trim() || draft.profile.name.trim() || t('import.untitled');
       const { id, outcome } = await useLibrary.getState().createImported({ title, doc });
       if (!id || outcome === 'write-failed') {
         setImportError(t('import.importFailed'));
         return;
       }
+      createdRef.current = id;
+      setCreatedId(id);
       if (outcome === 'refresh-failed') toast(t('import.refreshFailed'));
       const opened = await Promise.resolve(onImported(id)).catch(() => false);
       if (!opened) {
@@ -359,12 +416,14 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
     } catch (err) {
       setImportError(t('import.importFailedDetail', { reason: String(err instanceof Error ? err.message : err) }));
     } finally {
+      importSession.setWriting(false);
       setBusy(false);
     }
   };
 
   const requestClose = () => {
-    if (draft) setDiscardOpen(true);
+    if (busy || importSession.isWriting()) return; // 解析/创建写入中：等结果，不接返回/取消
+    if (draft || (step === 'source' && !!paste.trim())) setDiscardOpen(true);
     else onClose();
   };
 
@@ -381,7 +440,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
             <button
               type="button"
               className="imp-btn"
-              onClick={() => jumpTo(row.target, row.mode!)}
+              onClick={() => jumpTo(row.target, row.mode!, row.rawPage)}
             >
               {row.mode === 'raw' ? t('import.compareRaw') : t('import.viewProcess')}
             </button>
@@ -394,7 +453,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
   return (
     <main className="imp-view">
       <header className="imp-head">
-        <button type="button" className="imp-back" onClick={requestClose}>‹ {t('import.backLibrary')}</button>
+        <button type="button" className="imp-back" onClick={requestClose} disabled={busy}>‹ {t('import.backLibrary')}</button>
         <div className="imp-title">
           <h1>{t('import.title')}</h1>
           <p>{t('import.subtitle')}</p>
@@ -498,7 +557,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
           </div>
           {cleanResult && (
             <div className="imp-result-actions">
-              <button type="button" className="imp-btn primary" onClick={() => void doImport()} disabled={busy}>
+              <button type="button" className="imp-btn primary" onClick={() => void doImport()} disabled={busy || !!createdId}>
                 {busy ? t('import.parsing') : t('import.importAction')}
               </button>
               <button type="button" className="imp-btn" onClick={enterReview} disabled={busy}>
@@ -543,7 +602,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
                 <span>{t('import.noIssues')}</span>
               )}
               <span style={{ flex: 1 }} />
-              <button type="button" className="imp-btn" onClick={() => setRawOpen(true)}>{t('import.raw')}</button>
+              <button type="button" className="imp-btn" onClick={() => { setRawFocusPage(null); setRawOpen(true); }}>{t('import.raw')}</button>
             </div>
 
             {nameMissing && <p className="imp-warn">{t('import.emptyName')}</p>}
@@ -640,15 +699,19 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
                         />
                         <input
                           placeholder={t('import.date')}
-                          value={entry.start ? `${entry.start}${entry.end ? ` – ${entry.end}` : entry.ongoing ? ' – 至今' : ''}` : ''}
-                          onChange={(e) => update((d) => {
-                            const target = d.sections.find((x) => x.id === s.id)?.entries.find((x) => x.id === entry.id);
-                            if (!target) return;
-                            const parts = e.target.value.split(/[–—~-]/).map((x) => x.trim()).filter(Boolean);
-                            target.start = parts[0];
-                            target.end = parts[1]?.replace(/至今|现在/g, '') || undefined;
-                            target.ongoing = /至今|现在/.test(e.target.value);
-                          })}
+                          value={dateDrafts[entry.id] ?? dateDisplay(entry)}
+                          onChange={(e) => {
+                            const text = e.target.value;
+                            setDateDrafts((prev) => ({ ...prev, [entry.id]: text }));
+                          }}
+                          onBlur={(e) => {
+                            const text = e.target.value;
+                            setDateDrafts((prev) => ({ ...prev, [entry.id]: text }));
+                            update((d) => {
+                              const target = d.sections.find((x) => x.id === s.id)?.entries.find((x) => x.id === entry.id);
+                              if (target) applyDateInput(target, text);
+                            });
+                          }}
                         />
                       </div>
                       {entry.bullets.map((b) => (
@@ -694,7 +757,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
         <button type="button" className="imp-btn" onClick={requestClose} disabled={busy}>{t('common.cancel')}</button>
         {step === 'result' && !cleanResult && (
           <>
-            <button type="button" className="imp-btn" onClick={() => void doImport()} disabled={busy}>
+            <button type="button" className="imp-btn" onClick={() => void doImport()} disabled={busy || !!createdId}>
               {busy ? t('import.parsing') : t('import.directImport')}
             </button>
             <button type="button" className="imp-btn primary" onClick={reviewIssues} disabled={busy}>
@@ -703,26 +766,36 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
           </>
         )}
         {step === 'review' && (
-          <button type="button" className="imp-btn primary" onClick={() => void doImport()} disabled={busy}>
+          <button type="button" className="imp-btn primary" onClick={() => void doImport()} disabled={busy || !!createdId}>
             {busy ? t('import.parsing') : t('import.importAction')}
           </button>
         )}
       </footer>
 
-      <Overlay open={rawOpen} onClose={() => setRawOpen(false)} label={t('import.rawTitle')} overlayClassName="imp-raw-overlay" boxClassName="imp-raw-win">
+      <Overlay open={rawOpen} onClose={() => { setRawOpen(false); setRawFocusPage(null); }} label={t('import.rawTitle')} overlayClassName="imp-raw-overlay" boxClassName="imp-raw-win">
         <div className="imp-raw-head">
           <h3>{t('import.rawTitle')}</h3>
-          <button type="button" className="imp-btn" onClick={() => setRawOpen(false)}>{t('common.close')}</button>
+          <button type="button" className="imp-btn" onClick={() => { setRawOpen(false); setRawFocusPage(null); }}>{t('common.close')}</button>
         </div>
         <div className="imp-raw-list">
           {draft?.issues.filter((i) => i.kind === 'low-confidence').map((issue) => (
-            <div className="imp-raw-row imp-raw-warn" key={issue.id}>
+            <div
+              className={`imp-raw-row imp-raw-warn${rawFocusPage === issue.page ? ' is-focus' : ''}`}
+              key={issue.id}
+              data-raw-page={issue.page}
+              tabIndex={-1}
+            >
               <div className="imp-raw-pos">{t('import.rawTip')}</div>
               <div>{issue.message}</div>
             </div>
           ))}
           {draft?.issues.filter((i) => i.kind === 'no-text-page').map((issue) => (
-            <div className="imp-raw-row imp-raw-warn" key={issue.id}>
+            <div
+              className={`imp-raw-row imp-raw-warn${rawFocusPage === issue.page ? ' is-focus' : ''}`}
+              key={issue.id}
+              data-raw-page={issue.page}
+              tabIndex={-1}
+            >
               <div className="imp-raw-pos">{t('import.pageLabel', { page: issue.page })}</div>
               <div>{t('import.noTextPageInRaw')}</div>
               <div className="imp-raw-dest">→ {t('import.noTextDest')}</div>
@@ -744,7 +817,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
       <ConfirmDialog
         open={discardOpen}
         title={t('import.discardTitle')}
-        body={t('import.discardBody')}
+        body={draft ? t('import.discardBody') : t('import.discardSourceBody')}
         confirmLabel={t('import.discardAction')}
         onConfirm={() => { importSession.setActive(false); setDiscardOpen(false); onClose(); }}
         onClose={() => setDiscardOpen(false)}

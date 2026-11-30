@@ -146,3 +146,5 @@
 .imp-drop.is-over { border-color: var(--ade-accent); background: var(--ade-hover); }
 .imp-raw-warn { border-left: 2px solid var(--ade-pen-red); padding-left: 8px; }
 .imp-page-report { font-size: 11px; color: var(--ade-muted); margin: -4px 2px 0; line-height: 1.6; }
+.imp-back:disabled { opacity: .5; cursor: not-allowed; }
+.imp-raw-row.is-focus { background: var(--ade-hover); }

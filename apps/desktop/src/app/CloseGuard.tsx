@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { importSession } from '../stores/import-session.js';
 import { Overlay } from './Overlay.js';
@@ -45,6 +46,7 @@ export function CloseGuardDialog(props: {
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
+  const writing = useSyncExternalStore(importSession.subscribe, importSession.isWriting, importSession.isWriting);
   if (!props.open) return null;
   const { mode, issues } = props;
   return (
@@ -68,34 +70,35 @@ export function CloseGuardDialog(props: {
             <ul>{issues.map((i) => <li key={i}>{i}</li>)}</ul>
           </>
         )}
+        {writing && <p className="muted">{t('closeGuard.writingNote')}</p>}
         {mode === 'unfinished' && issues.length === 0 && (
           <p className="muted">{t('closeGuard.issuesEmpty')}</p>
         )}
         <div className="guard-actions">
           {mode === 'save-error' && (
             <>
-              <button className="m-btn primary" onClick={props.onSaveClose}>{t('closeGuard.retrySaveClose')}</button>
-              <button className="m-btn" onClick={props.onDiscardClose}>{t('closeGuard.closeAnyway')}</button>
+              <button className="m-btn primary" disabled={writing} onClick={props.onSaveClose}>{t('closeGuard.retrySaveClose')}</button>
+              <button className="m-btn" disabled={writing} onClick={props.onDiscardClose}>{t('closeGuard.closeAnyway')}</button>
               <button className="m-btn" onClick={props.onCancel}>{t('closeGuard.cancel')}</button>
             </>
           )}
           {mode === 'manual-dirty' && (
             <>
-              <button className="m-btn primary" onClick={props.onSaveClose}>{t('closeGuard.saveClose')}</button>
-              <button className="m-btn" onClick={props.onDiscardClose}>{t('closeGuard.discardClose')}</button>
+              <button className="m-btn primary" disabled={writing} onClick={props.onSaveClose}>{t('closeGuard.saveClose')}</button>
+              <button className="m-btn" disabled={writing} onClick={props.onDiscardClose}>{t('closeGuard.discardClose')}</button>
               <button className="m-btn" onClick={props.onCancel}>{t('closeGuard.cancel')}</button>
             </>
           )}
           {mode === 'unfinished' && (
             <>
               <button className="m-btn primary" onClick={props.onCancel}>{t('closeGuard.continueEdit')}</button>
-              <button className="m-btn" onClick={props.onDiscardClose}>{t('closeGuard.discardOnly')}</button>
+              <button className="m-btn" disabled={writing} onClick={props.onDiscardClose}>{t('closeGuard.discardOnly')}</button>
             </>
           )}
           {mode === 'merged' && (
             <>
-              <button className="m-btn primary" onClick={props.onSaveClose}>{t('closeGuard.saveClose')}</button>
-              <button className="m-btn" onClick={props.onDiscardClose}>{t('closeGuard.discardClose')}</button>
+              <button className="m-btn primary" disabled={writing} onClick={props.onSaveClose}>{t('closeGuard.saveClose')}</button>
+              <button className="m-btn" disabled={writing} onClick={props.onDiscardClose}>{t('closeGuard.discardClose')}</button>
               <button className="m-btn" onClick={props.onCancel}>{t('closeGuard.cancel')}</button>
             </>
           )}

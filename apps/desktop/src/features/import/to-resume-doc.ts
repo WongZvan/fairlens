@@ -64,6 +64,8 @@ export function toResumeDoc(draft: ImportDraft, opts: ConvertOptions): ResumeDoc
         .filter((b) => text(b.text))
         .map((b) => ({
           id: opts.newId(),
+          // 待整理块没有机构/职位；给一个真实标签，避免纸面印出「机构名称」占位
+          org: '待整理',
           bullets: [{ id: opts.newId(), runs: [{ text: text(b.text) }] }],
         })),
     });

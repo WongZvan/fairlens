@@ -33,6 +33,7 @@ describe('草稿 → ResumeDoc', () => {
     const doc = toResumeDoc(draft, { newId });
     const inbox = doc.sections.find((s) => s.type === 'inbox');
     expect(inbox?.title).toBe('待整理内容');
+    expect(inbox?.entries.every((e) => e.org === '待整理')).toBe(true);
     expect(inbox?.entries.some((e) => e.bullets.some((b) => b.runs.some((r) => r.text.includes('无法归类'))))).toBe(true);
     expect(ResumeDoc.safeParse(doc).success).toBe(true);
   });
