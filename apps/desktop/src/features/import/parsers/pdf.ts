@@ -11,8 +11,13 @@ import { splitImportMarker } from '@fairlens/core';
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 const CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
-const DATE_ONLY =
-  /^(?:19|20)\d{2}(?:[./年-]\d{1,2}月?)?(?:\s*[–—\-~至到]\s*(?:(?:19|20)\d{2}(?:[./年-]\d{1,2}月?)?|至今|现在))?$/;
+const MONTH = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\\.?';
+const EN_DATE = `(?:${MONTH}\\s+)?(?:19|20)\\d{2}(?:\\s+${MONTH})?`;
+const EN_RANGE = `${EN_DATE}\\s*(?:[–—\\-~]|to)\\s*(?:${EN_DATE}|Present|Current|Now)`;
+const DATE_ONLY = new RegExp(
+  `^(?:(?:19|20)\\d{2}(?:[./年-]\\d{1,2}月?)?(?:\\s*[–—\\-~至到]\\s*(?:(?:19|20)\\d{2}(?:[./年-]\\d{1,2}月?)?|至今|现在))?|${EN_DATE}|${EN_RANGE})$`,
+  'i',
+);
 
 function normalizeLine(text: string): string {
   return text
@@ -76,7 +81,7 @@ function groupItems(items: TextItemLike[]): TextGroup[] {
   return groups.sort((a, b) => b.y - a.y);
 }
 
-function pageLines(items: TextItemLike[]): PdfLine[] {
+function pageLines(items: TextItemLike[], pageWidth: number): PdfLine[] {
   const groups = groupItems(items);
   const out: PdfLine[] = [];
   let previousY: number | null = null;
@@ -100,8 +105,8 @@ function pageLines(items: TextItemLike[]): PdfLine[] {
     }
     const lastItem = ordered[ordered.length - 1];
     const lastText = lastItem ? normalizeLine(lastItem.text) : '';
-    // 行尾是否有可辨认的右侧文字（中文或英文）；纯日期/页码不算
-    const rightText = !!lastItem && lastItem.x >= 300
+    // 行尾是否有可辨认的右侧文字（中文或英文）；纯日期/页码不算；按页宽比例，窄双栏也覆盖
+    const rightText = !!lastItem && lastItem.x >= pageWidth * 0.45
       && lastText.length >= 2
       && !DATE_ONLY.test(lastText);
     for (const rawText of parts.filter(Boolean)) {
@@ -140,7 +145,7 @@ function likelyWideLayout(lines: PdfLine[], pageWidth: number): boolean {
   const width = pageWidth > 0 ? pageWidth : 595;
   const rightLines = content.filter((line) => {
     const text = normalizeLine(line.text);
-    return line.x >= width * 0.55 && text.length >= 3 && !DATE_ONLY.test(text);
+    return line.x >= width * 0.45 && text.length >= 3 && !DATE_ONLY.test(text);
   });
   return rightLines.length >= 3;
 }
@@ -163,13 +168,13 @@ export async function parsePdf(arrayBuffer: ArrayBuffer): Promise<ImportParseRes
       const page = await doc.getPage(pageNo);
       const content = await page.getTextContent();
       const items = content.items as TextItemLike[];
-      const lines = pageLines(items);
+      const viewport = page.getViewport({ scale: 1 });
+      const lines = pageLines(items, viewport.width);
       if (!lines.length) {
         noTextPages.push(pageNo);
         continue;
       }
       extractedPages += 1;
-      const viewport = page.getViewport({ scale: 1 });
       if (likelyWideLayout(lines, viewport.width)) {
         warnings.push({
           id: `pdf-layout-${pageNo}`,

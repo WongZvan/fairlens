@@ -116,6 +116,10 @@ function contactResidueOf(text: string): string {
 }
 
 const norm = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/** 像机构名（用于区分“公司+日期”的条目头与“说明+年份”的普通段落） */
+const looksLikeOrg = (text: string) =>
+  /(公司|集团|大学|学院|学校|研究院|研究所|工作室|实验室|中心|银行|医院|科技|工厂|门店)$/.test(norm(text));
 const CJK_EDGE = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
 
 /** 多行 PDF 段落合并：CJK 之间不插空格，其余保留一个空格 */
@@ -400,8 +404,8 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
   };
 
   const addParagraph = (run: ImportBlock[]): void => {
-    const target = current ?? ensurePlain(run[0]!);
-    builder.addParagraph(target, run);
+    if (!current) current = ensurePlain(run[0]!);
+    builder.addParagraph(current, run);
     builder.setDest(run.map((b) => b.id), section.title);
   };
 
@@ -480,6 +484,9 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
       && !current.plain
       && current.org
       && !current.role
+      && !current.start
+      && !current.end
+      && !current.ongoing
       && current.bullets.length === 0
       && nextLooksLikeEntryContent(i)
     ) {
@@ -489,6 +496,12 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
     }
 
     if (isShortHeader(block) && nextLooksLikeEntryContent(i)) {
+      const next = blocks[i + 1];
+      // 「说明 + 独立年份」不是条目头：年份应作为可见正文，而不是隐藏/错位到条目头
+      if (pendingHeader.length === 0 && next && isDateOnly(next.text) && !looksLikeOrg(text)) {
+        addParagraph([block]);
+        continue;
+      }
       pendingHeader.push(block);
       continue;
     }
@@ -516,8 +529,11 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
     while (i + 1 < blocks.length) {
       const next = blocks[i + 1]!;
       if (!canMergeParagraph(blocks[i]!, next)) break;
-      // 段落续行不能吞掉下一个条目头/日期行：先识别结构，再合并正文
-      if (isDateOnly(next.text) || entryFromLine(next.text) || isShortHeader(next)) break;
+      // 段落续行不能吞掉下一个条目头/日期行：只有“短行 + 后续日期/要点”才算条目头
+      if (isDateOnly(next.text)) break;
+      const nextEntry = entryFromLine(next.text);
+      if (nextEntry && (!!parseDateRangeText(next.text) || norm(next.text).length <= 40)) break;
+      if (isShortHeader(next) && nextLooksLikeEntryContent(i + 1)) break;
       i += 1;
       run.push(blocks[i]!);
     }
