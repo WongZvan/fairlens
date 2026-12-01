@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FairLens · 导入页重构预览（m1.7 refine）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  :root{ color-scheme: dark light; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; padding:24px; background:#17181b; font-family:'IBM Plex Sans SC','Microsoft YaHei',system-ui,sans-serif; color:#e8e6e1; }
+  body.light{ background:#e9e7e1; color:#1c1d1b; }
+
+  .preview-bar{ max-width:1280px; margin:0 auto 12px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .preview-bar .caption{ margin-right:auto; font-size:11.5px; opacity:.7; }
+  .pbtn{ font:inherit; font-size:11.5px; color:inherit; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.18); border-radius:999px; padding:5px 11px; cursor:pointer; }
+  body.light .pbtn{ background:#f7f6f2; border-color:#dcd9d2; color:#1c1d1b; }
+  .pbtn[aria-pressed="true"]{ border-color:#8fa6d9; color:#8fa6d9; }
+  body.light .pbtn[aria-pressed="true"]{ border-color:#33518e; color:#33518e; }
+  .pbtn:focus-visible{ outline:2px solid #8fa6d9; outline-offset:2px; }
+
+  .win{
+    max-width:1280px; margin:0 auto; height:800px; border:1px solid #101114; border-radius:10px; overflow:hidden;
+    display:flex; flex-direction:column; background:#232428;
+    --bench:#232428; --panel:#2a2b30; --chrome:#1e1f23; --ink:#e8e6e1; --muted:#a8a69e; --line:#3a3b40;
+    --accent:#8fa6d9; --accent-solid:#4a6296; --accent-soft:rgba(143,166,217,.13); --hover:#33343a;
+    --ok:#7fb89a; --warn:#d6a831; --warn-ink:#e3c06a; --warn-soft:rgba(214,168,49,.13); --pen-red:#d96a5f;
+    font-family:'IBM Plex Sans','IBM Plex Sans SC','Microsoft YaHei',system-ui,sans-serif; font-size:14px; color:var(--ink);
+  }
+  body.light .win{ background:#f2f1ed; border-color:#d9d6cf;
+    --bench:#f2f1ed; --panel:#f7f6f2; --chrome:#eceae4; --ink:#1c1d1b; --muted:#6f6d67; --line:#e4e2dc;
+    --accent:#33518e; --accent-solid:#33518e; --accent-soft:rgba(51,81,142,.08); --hover:#eceae4;
+    --ok:#2e6e4e; --warn:#7a5e0e; --warn-ink:#6b520c; --warn-soft:rgba(163,127,24,.1); --pen-red:#c4372b;
+  }
+  .win.narrow{ width:960px; height:640px; }
+
+  .titlebar{ height:44px; flex:none; display:flex; align-items:center; gap:10px; padding:0 6px 0 14px; background:var(--chrome); border-bottom:1px solid var(--line); }
+  .brand{ font-family:'IBM Plex Mono',monospace; font-size:12.5px; font-weight:500; letter-spacing:.08em; }
+  .crumb{ font-size:12px; color:var(--muted); }
+  .wbtns{ margin-left:auto; display:flex; gap:2px; }
+  .wbtn{ width:34px; height:30px; border:0; background:none; color:var(--muted); display:flex; align-items:center; justify-content:center; border-radius:4px; }
+  .wbtn:hover{ background:var(--hover); color:var(--ink); }
+
+  .wizard{ flex:1; min-height:0; display:flex; flex-direction:column; background:var(--bench); }
+  .wiz-head{ flex:none; display:flex; align-items:center; gap:16px; padding:14px 22px 12px; border-bottom:1px solid var(--line); }
+  .back{ font:inherit; font-size:12px; color:var(--muted); background:none; border:0; cursor:pointer; padding:4px 6px; border-radius:5px; display:inline-flex; align-items:center; gap:5px; }
+  .back:hover{ color:var(--ink); background:var(--hover); }
+  .back:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+  .wiz-title h1{ font-family:'IBM Plex Sans SC','IBM Plex Sans',sans-serif; font-size:18px; font-weight:600; margin:0; letter-spacing:.02em; }
+  .wiz-title .sub{ font-size:11.5px; color:var(--muted); margin-top:3px; }
+  .steps{ margin-left:auto; display:flex; align-items:center; list-style:none; padding:0; margin-block:0; }
+  .steps li{ display:flex; align-items:center; font-size:11.5px; color:var(--muted); }
+  .steps .n{ width:18px; height:18px; border-radius:50%; border:1px solid var(--line); display:flex; align-items:center; justify-content:center; font-size:10px; margin-right:6px; }
+  .steps li.on{ color:var(--ink); }
+  .steps li.on .n{ border-color:var(--accent); color:var(--accent); }
+  .steps li.done .n{ background:var(--accent-solid); border-color:var(--accent-solid); color:#fff; }
+  .steps .bar{ width:26px; height:1px; background:var(--line); margin:0 8px; }
+
+  .wiz-body{ flex:1; min-height:0; overflow:auto; padding:18px 24px; display:flex; flex-direction:column; }
+  .wiz-body.flush{ padding:0; overflow:hidden; }
+  .view{ display:none; flex:1; min-height:0; }
+  .view.on{ display:flex; flex-direction:column; }
+
+  .wiz-foot{ flex:none; min-height:52px; display:flex; align-items:center; gap:10px; padding:10px 24px; border-top:1px solid var(--line); background:var(--chrome); }
+  .foot-note{ font-size:11.5px; color:var(--muted); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .foot-spacer{ flex:1; }
+  .foot-actions{ display:flex; gap:8px; flex:none; }
+
+  .btn{ font:inherit; font-size:12.5px; font-weight:500; display:inline-flex; align-items:center; justify-content:center; gap:6px; border-radius:6px; padding:7px 14px; cursor:pointer; border:1px solid var(--line); background:var(--panel); color:var(--ink); }
+  body.light .btn{ font-weight:500; }
+  .btn:hover:not(:disabled){ border-color:var(--accent); }
+  .btn:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+  .btn.primary{ background:var(--accent-solid); border-color:var(--accent-solid); color:#fff; }
+  .btn.primary:hover:not(:disabled){ filter:brightness(1.06); }
+  .btn.ghost{ background:none; }
+  .btn:disabled{ opacity:.55; cursor:not-allowed; }
+  .btn.small{ font-size:11.5px; padding:5px 10px; }
+
+  .ico{ flex:none; display:inline-flex; }
+  .ico svg{ width:1em; height:1em; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+
+  /* 来源 */
+  .source{ width:min(760px,100%); margin:0 auto; flex:1; min-height:0; display:flex; flex-direction:column; gap:14px; }
+  .drop{ flex:none; width:100%; border:1.5px dashed var(--line); border-radius:10px; background:var(--panel); padding:24px 24px 22px; text-align:center; cursor:pointer; color:inherit; font:inherit; display:flex; flex-direction:column; align-items:center; gap:7px; }
+  .drop:hover{ border-color:var(--accent); background:var(--accent-soft); }
+  .drop:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+  .drop .up{ width:40px; height:40px; border:1px solid var(--line); border-radius:9px; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:18px; margin-bottom:2px; }
+  .drop b{ font-size:14px; font-weight:600; }
+  .drop .hint{ font-size:11.5px; color:var(--muted); }
+  .formats{ display:flex; gap:6px; margin-top:4px; }
+  .chip{ font-size:10px; color:var(--muted); border:1px solid var(--line); border-radius:3px; padding:1px 5px; }
+  .or{ display:flex; align-items:center; gap:10px; color:var(--muted); font-size:11px; flex:none; }
+  .or::before,.or::after{ content:""; flex:1; height:1px; background:var(--line); }
+
+  .paste{ border:1px solid var(--line); border-radius:10px; background:var(--panel); padding:14px 15px; flex:1; min-height:220px; display:flex; flex-direction:column; }
+  .paste label{ display:block; font-size:12.5px; font-weight:600; margin-bottom:7px; }
+  .paste-grow{ flex:1 1 auto; min-height:120px; resize:vertical; overflow:hidden; display:flex; border:1px solid var(--line); border-radius:6px; background:var(--bench); }
+  .paste-grow:focus-within{ border-color:var(--accent); }
+  .paste textarea{ width:100%; height:100%; resize:none; border:0; outline:none; background:transparent; color:var(--ink); font:inherit; font-size:13px; line-height:1.7; padding:10px 11px; }
+  .paste textarea::placeholder{ color:var(--muted); opacity:.7; }
+  .paste-row{ flex:none; display:flex; align-items:center; gap:8px; margin-top:9px; }
+  .paste-row .hint{ font-size:11px; color:var(--muted); margin-right:auto; }
+  .empty-hint{ flex:none; font-size:11px; color:var(--muted); margin:8px 0 0; }
+
+  /* 结果 */
+  .result{ width:min(760px,100%); margin:0 auto; flex:none; display:flex; flex-direction:column; gap:14px; }
+  .result-head{ display:flex; align-items:flex-start; gap:12px; padding:16px 18px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+  .result-mark{ width:32px; height:32px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center; color:#fff; font-size:15px; }
+  .result.clean .result-mark{ background:var(--ok); }
+  .result.issues .result-mark{ background:var(--warn); color:#1c1d1b; }
+  .result h2{ font-family:'IBM Plex Sans SC','IBM Plex Sans',sans-serif; font-size:17px; font-weight:600; margin:0; }
+  .result-sub{ margin:5px 0 0; font-size:11.5px; color:var(--muted); line-height:1.6; }
+  .result-card{ border:1px solid var(--line); border-radius:9px; background:var(--panel); padding:15px 16px; }
+  .result-card label{ display:flex; flex-direction:column; gap:6px; font-size:11.5px; color:var(--muted); }
+  .result-card input{ width:100%; font:inherit; font-size:13px; color:var(--ink); background:var(--bench); border:1px solid var(--line); border-radius:5px; padding:7px 9px; }
+  .result-card input:focus{ outline:none; border-color:var(--accent); }
+  .meta{ display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 12px; margin-top:11px; font-size:11px; color:var(--muted); }
+  .meta b{ font-weight:600; color:var(--ink); }
+  .dest{ margin:11px 0 0; font-size:11.5px; color:var(--muted); line-height:1.65; }
+  .dest b{ color:var(--warn-ink); font-weight:600; }
+  .name-warn{ margin:9px 0 0; font-size:11.5px; color:var(--pen-red); }
+  .result-actions{ display:flex; gap:8px; align-items:center; }
+  .issue-list{ border:1px solid var(--line); border-left:3px solid var(--pen-red); border-radius:6px; padding:8px 10px; margin:0 0 12px; display:flex; flex-direction:column; gap:2px; }
+  .issue-row{ display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px dashed var(--line); font-size:11.5px; line-height:1.55; }
+  .issue-row:first-child{ border-top:0; padding-top:0; }
+  .issue-row .ico{ color:var(--pen-red); font-size:14px; }
+  .issue-row .t{ flex:1; }
+  .issue-row .t b{ font-weight:600; }
+  .issue-row .t span{ display:block; color:var(--muted); font-size:11px; margin-top:1px; }
+
+  /* 检查 */
+  .review{ display:grid; grid-template-columns:220px 1fr; gap:14px; flex:1; min-height:0; }
+  .side{ border-right:1px solid var(--line); padding:8px 12px 8px 0; overflow:auto; }
+  .cap{ font-size:10px; letter-spacing:.08em; color:var(--muted); padding:4px 8px 6px; }
+  .nav{ width:100%; display:flex; align-items:center; justify-content:space-between; font:inherit; font-size:12px; color:var(--ink); background:none; border:0; text-align:left; padding:7px 8px; border-radius:6px; cursor:pointer; }
+  .nav:hover{ background:var(--hover); }
+  .nav.active{ background:var(--hover); box-shadow:inset 2px 0 0 var(--accent); }
+  .nav .cnt{ font-family:'IBM Plex Mono',monospace; font-size:10.5px; color:var(--muted); }
+  .nav.warn{ color:var(--pen-red); }
+  .main{ overflow:auto; padding:2px 4px 12px; min-height:0; }
+  .summary{ display:flex; align-items:center; gap:9px; flex-wrap:wrap; font-size:11.5px; color:var(--muted); margin-bottom:10px; }
+  .chip-warn{ font-size:11px; color:var(--pen-red); border:1px solid var(--pen-red); border-radius:999px; padding:2px 8px; font-weight:600; }
+  .card{ border:1px solid var(--line); border-radius:9px; background:var(--panel); padding:13px 14px; margin-bottom:12px; }
+  .card h2{ font-family:'IBM Plex Sans SC','IBM Plex Sans',sans-serif; font-size:13.5px; font-weight:600; margin:0 0 8px; }
+  .section-title{ font-family:'Noto Serif SC',serif; font-size:14px; font-weight:600; color:var(--ink); background:none; border:0; border-bottom:1px dashed transparent; padding:2px 0; }
+  .profile{ display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; }
+  .profile label{ display:flex; align-items:center; gap:8px; font-size:11.5px; color:var(--muted); }
+  .profile input{ flex:1; font:inherit; font-size:13px; color:var(--ink); background:var(--bench); border:1px solid var(--line); border-radius:4px; padding:5px 7px; }
+  .profile input:focus{ outline:none; border-color:var(--accent); }
+
+  .entry-head{ display:flex; gap:6px; padding-top:7px; border-top:1px dashed var(--line); }
+  .entry-head input{ font:inherit; font-size:13px; color:var(--ink); background:var(--bench); border:1px solid var(--line); border-radius:4px; padding:5px 7px; }
+  .entry-head input:first-child{ flex:2; }
+  .entry-head input:nth-child(2){ flex:1.4; }
+  .entry-head input:last-child{ flex:1.4; font-family:'IBM Plex Mono',monospace; }
+  .entry .para-label{ margin:9px 0 4px; font-size:11px; color:var(--muted); }
+  .entry textarea, .plain-block textarea{ width:100%; resize:vertical; font:inherit; font-size:13px; line-height:1.7; color:var(--ink); background:var(--bench); border:1px solid var(--line); border-radius:4px; padding:7px 8px; }
+  .entry textarea.bullet{ border-left:3px solid var(--accent); }
+  .entry textarea.paragraph{ border-left:3px solid transparent; }
+  .type-hint{ font-size:10px; color:var(--muted); font-family:'IBM Plex Mono',monospace; margin-top:3px; }
+  .plain-block{ border-top:1px dashed var(--line); margin-top:10px; padding-top:10px; }
+  .plain-block .para-label{ margin-bottom:6px; }
+  .shape-demo{ border:1px dashed var(--line); border-radius:9px; background:var(--bench); padding:12px 14px; }
+  .shape-demo .paper{ font-family:'Noto Serif SC',serif; font-size:12.5px; line-height:1.8; color:var(--ink); }
+  .shape-demo .paper .p{ margin:0 0 6px; }
+  .shape-demo .paper .b{ position:relative; padding-left:14px; margin:4px 0; }
+  .shape-demo .paper .b::before{ content:""; position:absolute; left:2px; top:.72em; width:5px; height:5px; background:currentColor; }
+  .shape-demo .note{ font-size:11px; color:var(--muted); margin:10px 0 0; line-height:1.6; }
+
+  .drawer-note{ font-size:11px; color:var(--muted); margin:8px 0 0; }
+  .toast{ position:absolute; right:18px; bottom:66px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 11px; font-size:11.5px; box-shadow:0 4px 16px rgba(0,0,0,.18); }
+
+  @media (max-width:1020px){
+    body{ padding:12px; }
+    .win{ height:auto; min-height:640px; }
+    .wiz-body{ padding:14px 16px; }
+    .wiz-head{ padding:12px 16px; }
+    .wiz-foot{ padding:10px 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="preview-bar">
+  <span class="caption">FairLens · 导入页重构预览（非生产界面）</span>
+  <button class="pbtn" id="theme" aria-pressed="false">亮色</button>
+  <button class="pbtn" id="width" aria-pressed="false">960×640</button>
+  <button class="pbtn" data-view="source" aria-pressed="true">来源页</button>
+  <button class="pbtn" data-view="clean" aria-pressed="false">干净结果</button>
+  <button class="pbtn" data-view="issues" aria-pressed="false">疑点结果</button>
+  <button class="pbtn" data-view="review" aria-pressed="false">检查页</button>
+</div>
+
+<div class="win" id="win">
+  <div class="titlebar">
+    <span class="brand">FAIRLENS</span>
+    <span class="crumb">文件　编辑　视图　AI</span>
+    <span class="wbtns">
+      <button class="wbtn" aria-label="最小化">—</button>
+      <button class="wbtn" aria-label="最大化">□</button>
+      <button class="wbtn" aria-label="关闭">✕</button>
+    </span>
+  </div>
+
+  <div class="wizard">
+    <header class="wiz-head">
+      <button class="back">
+        <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></span>
+        返回简历库
+      </button>
+      <div class="wiz-title">
+        <h1>导入简历</h1>
+        <div class="sub">解析在本机完成，文件不会上传</div>
+      </div>
+      <ol class="steps">
+        <li class="done"><span class="n">1</span>来源</li>
+        <span class="bar"></span>
+        <li class="on"><span class="n">2</span>检查</li>
+      </ol>
+    </header>
+
+    <div class="wiz-body" id="body">
+      <!-- 来源 -->
+      <section class="view on" id="view-source">
+        <div class="source">
+          <button class="drop">
+            <span class="up ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>
+            <b>把 DOCX 或 PDF 拖到这里，或点击选择</b>
+            <span class="hint">单个文件不超过 20MB · 扫描件 PDF 无法读取文字</span>
+            <span class="formats"><span class="chip">.docx</span><span class="chip">.pdf</span><span class="chip">≤ 20MB</span></span>
+          </button>
+          <div class="or">或者粘贴文本</div>
+          <div class="paste">
+            <label for="ta">粘贴简历内容</label>
+            <div class="paste-grow">
+              <textarea id="ta" placeholder="把旧简历的文字粘贴到这里">个人简历
+基本信息
+姓名：林知远
+联系方式：175-0000-0000
+
+个人简介
+本人具备约两年的大模型应用开发经验，开发语言以 Python 为主，专注于多 Agent 编排与知识库工程化落地。
+
+技能
+语言：TypeScript、JavaScript、SQL</textarea>
+            </div>
+            <div class="paste-row">
+              <span class="hint">只识别结构，不保留原字体与字号</span>
+              <button class="btn primary">解析这段文本</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 干净结果 -->
+      <section class="view" id="view-clean">
+        <div class="result clean">
+          <div class="result-head">
+            <span class="result-mark ico" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></span>
+            <div>
+              <h2>文件文字已提取：5/5 页 · 未发现需确认项</h2>
+              <p class="result-sub">建议打开后快速检查。段落与原文要点已按原结构保留；版式将转换为 FairLens 模板。</p>
+            </div>
+          </div>
+          <div class="result-card">
+            <label>简历标题<input value="林知远的简历"></label>
+            <div class="meta"><span>模板</span><b>经典单栏（进入编辑器可切换）</b><span>分区</span><b>4 个</b><span>条目</span><b>3 条</b><span>要点</span><b>6 条</b></div>
+            <p class="dest">没有待整理内容，也没有超出建议上限的分区。段落正文仍为段落，原文要点仍为要点。</p>
+          </div>
+          <div class="result-actions">
+            <button class="btn primary">导入并打开</button>
+            <button class="btn">先检查内容</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 疑点结果 -->
+      <section class="view" id="view-issues">
+        <div class="result issues">
+          <div class="result-head">
+            <span class="result-mark ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
+            <div>
+              <h2>有 2 处需要检查</h2>
+              <p class="result-sub">文字已提取；正常分区不用逐条看，问题项已置顶。</p>
+            </div>
+          </div>
+          <div class="issue-list">
+            <div class="issue-row">
+              <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
+              <div class="t"><b>项目背景段落缺少结束标点</b><span>原文件第 2 页 · 已保留为段落，可对照原文修改。</span></div>
+              <button class="btn small">对照原文</button>
+            </div>
+            <div class="issue-row">
+              <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
+              <div class="t"><b>1 块未确定分区</b><span>会先放进「待整理内容」，并随简历一起导出。</span></div>
+              <button class="btn small">查看并处理</button>
+            </div>
+          </div>
+          <div class="result-card">
+            <label>简历标题<input value="林知远的简历"></label>
+            <p class="dest"><b>1 块</b>将放入「待整理内容」，会随简历一起导出。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 检查页 -->
+      <section class="view" id="view-review">
+        <div class="review">
+          <aside class="side">
+            <div class="cap">检查</div>
+            <button class="nav warn"><span>待整理内容</span><span class="cnt">1</span></button>
+            <div class="cap">分区</div>
+            <button class="nav active"><span>个人简介</span><span class="cnt">1</span></button>
+            <button class="nav"><span>专业技能</span><span class="cnt">3</span></button>
+            <button class="nav"><span>工作经历</span><span class="cnt">1</span></button>
+            <button class="nav"><span>项目经历</span><span class="cnt">2</span></button>
+          </aside>
+          <div class="main">
+            <div class="summary">
+              <span>原文件 5 页（提取 5 页）</span>
+              <span class="chip-warn">2 处待确认</span>
+              <span style="flex:1"></span>
+              <button class="btn small">查看提取原文</button>
+            </div>
+
+            <div class="card">
+              <h2>页头</h2>
+              <div class="profile">
+                <label>简历标题<input value="测试版 PDF"></label>
+                <label>姓名<input value="林知远"></label>
+                <label>求职意向<input value="大模型应用开发"></label>
+                <label>联系方式<input value="175-0000-0000"></label>
+              </div>
+            </div>
+
+            <div class="card">
+              <input class="section-title" value="个人简介">
+              <div class="plain-block">
+                <div class="para-label">段落 · 无项目符号</div>
+                <textarea class="paragraph" rows="4">本人具备约两年的大模型应用开发经验，开发语言以 Python 为主，专注于多 Agent 编排与知识库工程化落地。</textarea>
+                <div class="type-hint">paragraph · 纸面无方块 marker</div>
+              </div>
+            </div>
+
+            <div class="card">
+              <input class="section-title" value="项目经历">
+              <div class="entry">
+                <div class="entry-head">
+                  <input value="MCN 商单资产智能助手">
+                  <input value="前端开发">
+                  <input value="2026.04 – 2026.09">
+                </div>
+                <div class="para-label">段落 · 项目背景</div>
+                <textarea class="paragraph" rows="3">MCN 与星图服务商的商单资产分散在结案文档、在途记录与刊例表格中，商务出方案要翻历史结案、问资深同事、手工比价。</textarea>
+                <div class="para-label">要点 · 项目职责</div>
+                <textarea class="bullet" rows="2">业务流程梳理：把原先翻表格、翻聊天记录的前置工作收敛进一次对话。</textarea>
+                <div class="type-hint">bullet · 纸面保留方块 marker；段落与要点并列时仍可区分</div>
+              </div>
+            </div>
+
+            <div class="card">
+              <h2>内容结构（纸面效果）</h2>
+              <div class="shape-demo">
+                <div class="paper">
+                  <div class="p">本人具备约两年的大模型应用开发经验，开发语言以 Python 为主……</div>
+                  <div class="b">业务流程梳理：把原先翻表格的前置工作收敛进一次对话。</div>
+                  <div class="b">多智能体架构：按业务职责边界划分协作 Agent。</div>
+                </div>
+                <p class="note">段落保持段落、要点保持要点；原文件只读，版式仍转换到 FairLens 模板。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="wiz-foot">
+      <span class="foot-note" id="foot-note">解析在本机完成 · 支持 DOCX / PDF / 粘贴文本</span>
+      <span class="foot-spacer"></span>
+      <div class="foot-actions" id="foot-actions">
+        <button class="btn ghost">取消</button>
+        <button class="btn primary">导入并打开</button>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<script>
+  const win = document.getElementById('win');
+  const body = document.getElementById('body');
+  const footNote = document.getElementById('foot-note');
+  const footActions = document.getElementById('foot-actions');
+  const viewButtons = [...document.querySelectorAll('[data-view]')];
+
+  const notes = {
+    source: '解析在本机完成 · 支持 DOCX / PDF / 粘贴文本',
+    clean: '解析在本机完成 · 文件不会上传',
+    issues: '解析在本机完成 · 文件不会上传',
+    review: '「待整理内容」会随简历一起导出；导入摘要列明去向',
+  };
+  const actions = {
+    source: '',
+    clean: '<button class="btn">取消</button><button class="btn primary">导入并打开</button>',
+    issues: '<button class="btn">取消</button><button class="btn">直接导入</button><button class="btn primary">先检查内容</button>',
+    review: '<button class="btn">取消</button><button class="btn primary">导入并打开</button>',
+  };
+
+  function showView(id){
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'view-' + id));
+    viewButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === id)));
+    body.classList.toggle('flush', id === 'review');
+    footNote.textContent = notes[id];
+    footActions.innerHTML = actions[id];
+    win.scrollTop = 0;
+  }
+
+  viewButtons.forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+
+  document.getElementById('theme').addEventListener('click', (e) => {
+    const light = document.body.classList.toggle('light');
+    e.currentTarget.setAttribute('aria-pressed', String(light));
+    e.currentTarget.textContent = light ? '深色' : '亮色';
+  });
+  document.getElementById('width').addEventListener('click', (e) => {
+    const narrow = win.classList.toggle('narrow');
+    e.currentTarget.setAttribute('aria-pressed', String(narrow));
+    e.currentTarget.textContent = narrow ? '1280×800' : '960×640';
+  });
+
+  showView('source');
+</script>
+</body>
+</html>
