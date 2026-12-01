@@ -54,8 +54,8 @@ interface PdfLine {
   gap?: number;
   /** 同一视觉行内相邻文字的横向空白带（分栏/表格单元格） */
   maxGap?: number;
-  /** 行内是否出现右侧（≥55% 页宽）的中文片段 */
-  rightCJK?: boolean;
+  /** 行内右缘是否有可辨认文字（≥50% 页宽，非日期/页码） */
+  rightText?: boolean;
 }
 
 function groupItems(items: TextItemLike[]): TextGroup[] {
@@ -100,8 +100,10 @@ function pageLines(items: TextItemLike[]): PdfLine[] {
     }
     const lastItem = ordered[ordered.length - 1];
     const lastText = lastItem ? normalizeLine(lastItem.text) : '';
-    const rightCJK = !!lastItem && lastItem.x >= 300
-      && (CJK.test(lastText) || /[㐀-鿿豈-﫿]/.test(lastText));
+    // 行尾是否有可辨认的右侧文字（中文或英文）；纯日期/页码不算
+    const rightText = !!lastItem && lastItem.x >= 300
+      && lastText.length >= 2
+      && !DATE_ONLY.test(lastText);
     for (const rawText of parts.filter(Boolean)) {
       const split = splitImportMarker(rawText);
       out.push({
@@ -113,7 +115,7 @@ function pageLines(items: TextItemLike[]): PdfLine[] {
         y: group.y,
         ...(previousY === null ? {} : { gap: Math.max(0, previousY - group.y) }),
         maxGap,
-        rightCJK,
+        rightText,
       });
     }
     previousY = group.y;
@@ -129,14 +131,17 @@ function pageLines(items: TextItemLike[]): PdfLine[] {
 function likelyWideLayout(lines: PdfLine[], pageWidth: number): boolean {
   const content = lines.filter((line) => normalizeLine(line.text) && !DATE_ONLY.test(normalizeLine(line.text)));
   if (content.length < 6) return false;
-  const multiColumnRows = content.filter((line) => (line.maxGap ?? 0) >= 40 && line.rightCJK).length;
+  const multiColumnRows = content.filter((line) => (line.maxGap ?? 0) >= 40 && line.rightText).length;
   if (multiColumnRows >= 3) return true;
   // 同一视觉行里出现多个「标签：值」（左右栏/单元格被合并成一行，且中间无空格）
   const multiCellRows = content.filter((line) => (normalizeLine(line.text).match(/[：:]/g) ?? []).length >= 2).length;
   if (multiCellRows >= 3) return true;
   // 独立成行的右侧文字（左右栏错位时两栏各自成行）
   const width = pageWidth > 0 ? pageWidth : 595;
-  const rightLines = content.filter((line) => line.x >= width * 0.55 && (CJK.test(line.text) || /[㐀-鿿豈-﫿]/.test(line.text)));
+  const rightLines = content.filter((line) => {
+    const text = normalizeLine(line.text);
+    return line.x >= width * 0.55 && text.length >= 3 && !DATE_ONLY.test(text);
+  });
   return rightLines.length >= 3;
 }
 

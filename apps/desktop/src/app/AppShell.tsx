@@ -22,6 +22,7 @@ import { useTheme } from '../stores/theme.js';
 import { dispatchEditorAction, type EditorActionId } from '../features/editor/editor-action-bus.js';
 import { buildArchiveRecord, exportArchive, exportPdf, revealInFolder } from '../lib/export-service.js';
 import { isNameMissing } from '../lib/export-guard.js';
+import { countResumeEntries } from '../lib/entry-count.js';
 import type { MenuActionId } from './menu-model.js';
 import { getBuiltinTemplate } from '../features/templates/builtin-registry.js';
 import { importSession } from '../stores/import-session.js';
@@ -153,8 +154,9 @@ export function AppShell() {
         const manifest = isArchive ? undefined : getBuiltinTemplate(doc.templateId)?.manifest;
         for (const section of isArchive ? [] : doc.sections) {
           const rule = manifest?.sections.find((r) => r.type === section.type);
-          if (rule && section.entries.length > rule.maxEntries) {
-            warnings.push(t('menu.exportPendingOver', { section: section.title, count: section.entries.length, max: rule.maxEntries }));
+          const count = countResumeEntries(section);
+          if (rule && count > rule.maxEntries) {
+            warnings.push(t('menu.exportPendingOver', { section: section.title, count, max: rule.maxEntries }));
             target ??= section.id;
           }
         }

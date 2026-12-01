@@ -449,7 +449,11 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
 
     if (isDateOnly(text)) {
       if (pendingHeader.length) flushPendingEntry(block);
-      else if (current) {
+      else if (current?.plain) {
+        // 纯段落条目没有可见条目头：日期必须作为正文保留（获奖年份等）
+        builder.addParagraph(current, [block]);
+        builder.setDest([block.id], section.title);
+      } else if (current) {
         const d = parseDateRangeText(text);
         if (d?.start) current.start = d.start;
         if (d?.end) current.end = d.end;
@@ -509,7 +513,11 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
 
     // 同页 PDF 段落续行合并；blockIds 保留逐行原文，raw 仍可逐行追溯
     const run = [block];
-    while (i + 1 < blocks.length && canMergeParagraph(blocks[i]!, blocks[i + 1]!)) {
+    while (i + 1 < blocks.length) {
+      const next = blocks[i + 1]!;
+      if (!canMergeParagraph(blocks[i]!, next)) break;
+      // 段落续行不能吞掉下一个条目头/日期行：先识别结构，再合并正文
+      if (isDateOnly(next.text) || entryFromLine(next.text) || isShortHeader(next)) break;
       i += 1;
       run.push(blocks[i]!);
     }

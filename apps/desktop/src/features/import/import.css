@@ -107,7 +107,7 @@
   background: transparent; color: var(--ade-ink);
   font: inherit; font-size: 13px; line-height: 1.7; padding: 9px 11px;
 }
-.imp-paste textarea::placeholder { color: var(--ade-muted); opacity: .7; }
+.imp-paste textarea::placeholder { color: var(--ade-muted); opacity: 1; }
 .imp-paste-row { flex: none; display: flex; align-items: center; gap: 8px; margin-top: 9px; }
 .imp-paste-row span { font-size: 11px; color: var(--ade-muted); margin-right: auto; }
 .imp-hint { font-size: 11px; color: var(--ade-muted); margin: 0; }
@@ -122,7 +122,7 @@
 }
 .imp-btn:hover:not(:disabled) { border-color: var(--ade-accent); }
 .imp-btn:focus-visible { outline: 2px solid var(--ade-accent); outline-offset: 2px; }
-.imp-btn.primary { background: var(--ade-accent); border-color: var(--ade-accent); color: #fff; }
+.imp-btn.primary { background: var(--ade-accent-solid); border-color: var(--ade-accent-solid); color: #fff; }
 .imp-btn.primary:hover:not(:disabled) { filter: brightness(1.06); }
 .imp-btn.ghost { background: none; }
 .imp-btn:disabled { opacity: .55; cursor: not-allowed; }

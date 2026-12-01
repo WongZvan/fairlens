@@ -17,6 +17,7 @@
   --ade-muted: #6f6d67; /* 对比度 ≥4.5:1（第三轮审计定稿值） */
   --ade-line: #e4e2dc;
   --ade-accent: #33518e;
+  --ade-accent-solid: #33518e;
   --ade-accent-soft: rgba(51, 81, 142, 0.08);
   --ade-pen-red: #c4372b;
   --ade-pen-green: #2e6e4e;
@@ -34,6 +35,7 @@
   --ade-muted: #a8a69e; /* 第三轮审计：由 #9B998F 提亮至 ≥4.5:1 */
   --ade-line: #3a3b40;
   --ade-accent: #8fa6d9;
+  --ade-accent-solid: #4a6296;
   --ade-accent-soft: rgba(143, 166, 217, 0.13);
   --ade-pen-red: #d96a5f;
   --ade-pen-green: #7fb89a;

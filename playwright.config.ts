@@ -10,6 +10,8 @@ export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
   forbidOnly: CI,
+  // 8 worker 在本地/CI 小机器上会争抢 dev server（激活页偶发超时）；4/2 更稳
+  workers: CI ? 2 : 4,
   retries: CI ? 1 : 0,
   reporter: 'list',
   use: {

@@ -6,6 +6,7 @@
  */
 import type { ResumeDoc, TemplateManifest } from '@fairlens/shared';
 import { nanoid } from '../../lib/nanoid.js';
+import { countResumeEntries } from '../../lib/entry-count.js';
 
 export interface EntryLimit {
   /** 模板建议上限 */
@@ -26,10 +27,11 @@ export function entryLimitFor(
   if (!section) return null;
   const rule = manifest?.sections.find((r) => r.type === section.type);
   if (!rule) return null;
+  const count = countResumeEntries(section);
   return {
     limit: rule.maxEntries,
-    count: section.entries.length,
-    reached: section.entries.length >= rule.maxEntries,
+    count,
+    reached: count >= rule.maxEntries,
   };
 }
 

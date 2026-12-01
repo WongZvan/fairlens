@@ -13,6 +13,7 @@ import { toast } from '../../app/Toast.js';
 import { useLibrary } from '../../stores/library.js';
 import { importSession } from '../../stores/import-session.js';
 import { nanoid } from '../../lib/nanoid.js';
+import { countResumeEntries } from '../../lib/entry-count.js';
 import { getBuiltinTemplate } from '../templates/builtin-registry.js';
 import { toResumeDoc } from './to-resume-doc.js';
 import { parsePasteText } from './parsers/paste.js';
@@ -324,14 +325,13 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
   const overSections = draft
     ? draft.sections.filter((s) => {
         const rule = getBuiltinTemplate('tpl-classic')?.manifest.sections.find((r) => r.type === s.type);
-        const realEntries = s.entries.filter((e) => !e.plain).length;
-        return !!rule && realEntries > rule.maxEntries;
+        return !!rule && countResumeEntries(s) > rule.maxEntries;
       })
     : [];
   const overText = overSections
     .map((s) => {
       const rule = getBuiltinTemplate('tpl-classic')?.manifest.sections.find((r) => r.type === s.type);
-      return `${s.title} ${s.entries.filter((e) => !e.plain).length} 条（建议 ${rule?.maxEntries ?? ''}）`;
+      return `${s.title} ${countResumeEntries(s)} 条（建议 ${rule?.maxEntries ?? ''}）`;
     })
     .join('；');
   const totals = draft
@@ -664,7 +664,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
               const CORE_LABELS = new Set(['姓名', '求职意向', '联系方式']);
               const visibleFields = s.type === 'basic' ? s.fields.filter((f) => !CORE_LABELS.has(f.label)) : s.fields;
               const rule = getBuiltinTemplate('tpl-classic')?.manifest.sections.find((r) => r.type === s.type);
-              const over = !!rule && s.entries.filter((e) => !e.plain).length > rule.maxEntries;
+              const over = !!rule && countResumeEntries(s) > rule.maxEntries;
               return (
                 <div className={`imp-card${collapsed.has(s.id) ? ' collapsed' : ''}`} id={`imp-sec-${s.id}`} key={s.id}>
                   <div className="imp-card-head">
@@ -679,7 +679,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
                         for (const raw of d.raw) if (raw.dest === previous) raw.dest = e.target.value;
                       })}
                     />
-                    {over && <span className="imp-over">{t('import.overLimit', { max: rule!.maxEntries, count: s.entries.filter((e) => !e.plain).length })}</span>}
+                    {over && <span className="imp-over">{t('import.overLimit', { max: rule!.maxEntries, count: countResumeEntries(s) })}</span>}
                     <span style={{ flex: 1 }} />
                     <button
                       type="button"
