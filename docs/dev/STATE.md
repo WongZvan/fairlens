@@ -32,7 +32,7 @@
 |---|---|
 | 代码基线 | 分支基线=`3bcaf40` + m1.7 实现/P1/P2（HEAD 以 `git log -1` 为准，已推送）；m1.8 终态=`9174ce2`（dev=`ef0a191`） |
 | 当前分支 | `feat/m1.7-import`（HEAD 以 `git log -1` 为准；m1.7 修复已推送；dev=`ef0a191`） |
-| 测试基线 | **424 全绿**（56 文件）；coverage 达标（聚合 96.41 行）；lint / typecheck / contract 零漂移 / build / cargo check / E2E **41 条**全过 |
+| 测试基线 | **428 全绿**（56 文件）；coverage 达标（聚合 96.32 行）；lint / typecheck / contract 零漂移 / build / cargo check / E2E **43 条**全过 |
 | CI 门禁 | 六 job：`lint` / `typecheck` / `test` / `coverage` / `contract-zero-drift` / `e2e`（全部 actions 已固定 SHA）；**2026-11-21 首绿**（run 44884436909 @ dd23b59） |
 | 唯一事实源 | `docs/01-技术开发文档.md`（附录 E 总账 **131 条**）+ `packages/shared/src/`（zod 契约）。**引用字段名前去读源** |
 | 下一步 | **① 提交并推送本轮修复 → codex 复核 §15（12 PASS/1 部分；15.11 OS 拖入（15.6 PDF 已验证；Word=M5 不计入））** → ② 复核通过后才开 m1.9 单页翻页（§16）→ ③ **M1 收口证据**：§1–§13.10 真窗/持久化 |
@@ -365,3 +365,11 @@
   - **测试稳定性**：Playwright workers 8→4（CI 2），避免 dev server 争抢导致激活页超时。
   - **验证**：424 测试/56 文件、E2E 41、coverage 96.41、lint/typecheck/contract/build/cargo 全绿；dev 库还原 5 份。
   - **仍未完成**：Windows 文件拖入实测（UIA COM 未注册、OLE 拖源脚本 AccessViolation，不冒充 PASS）。
+- 2026-12-01 m1.7 第六轮（codex 8.0/10，1 P1 + 2 P2）：
+  - **相邻工作串岗**：职位合并仅限当前条目“公司无日期”的情况；已有日期的条目不再接收下一行短行当职位。前一份公司+日期、后一份公司/职位/日期三行 → 2 条正确。
+  - **续行保护过宽**：只有“短行 + 后续日期/要点”才中止段落合并；普通短续行继续合并。
+  - **获奖说明+年份**：短说明后接独立年份且不像机构名时，年份作为可见段落；有无项目符号两种写法都覆盖。
+  - **PDF 布局**：右栏阈值由固定 300pt 改为页宽 45%；日期排除支持 `Jan 2022 – Present` 等英文月份/日级日期；窄英文双栏提示、英文右对齐日期单栏不误报。
+  - **测试补实**：计数用例改为同一分区 8 条+引言，并覆盖复制入口（第 9 条先确认、取消不新增）；占位文字直接计算对比度。
+  - **验证**：428 测试/56 文件、E2E 43、coverage 96.32、lint/typecheck/contract/build/cargo 全绿；dev 库还原 5 份。
+  - **Windows 拖入**：.NET UIAutomation 可定位 Explorer 文件项并发出拖拽，但本机处于锁屏，事件不进入应用 → 仍记部分，未冒充 PASS。
