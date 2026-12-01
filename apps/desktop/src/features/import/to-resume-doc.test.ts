@@ -25,14 +25,14 @@ describe('草稿 → ResumeDoc', () => {
 
   it('段落正文保持段落（kind=paragraph），不静默变成要点', () => {
     const draft = structureHeuristic([
-      block('b1', '张三'), block('b2', '教育经历'), block('b6', '无法归类的一段'),
+      block('b1', '张三'), block('b2', '教育经历'),
       block('b3', '华中科技大学 · 软件工程 · 本科'), block('b4', '2022.09 – 2026.06'),
-      block('b5', '• GPA 3.6/4.0'),
+      block('b5', '* GPA 3.6/4.0', 'bullet'), block('b6', '一段说明文字'),
     ], { sourcePages: 1, extractedPages: 1, noTextPages: [] });
     const doc = toResumeDoc(draft, { newId });
     const edu = doc.sections.find((s) => s.type === 'education')!;
     const para = edu.entries.flatMap((e) => e.bullets).find((b) => b.kind === 'paragraph');
-    expect(para?.runs[0]?.text).toContain('无法归类');
+    expect(para?.runs[0]?.text).toContain('一段说明文字');
     expect(edu.entries.some((e) => e.bullets.some((b) => b.kind === undefined))).toBe(true);
     expect(ResumeDoc.safeParse(doc).success).toBe(true);
   });

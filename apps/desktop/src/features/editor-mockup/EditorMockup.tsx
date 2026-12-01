@@ -21,7 +21,7 @@ import { CommandPalette } from './CommandPalette.js';
 import { SidebarResizer } from './SidebarResizer.js';
 import { ContextMenuView, useContextMenu } from './ContextMenu.js';
 import { buildCanvasMenuItems } from './canvas-menu.js';
-import { moveEntry } from './entry-order.js';
+import { moveSection } from './section-order.js';
 import { duplicateEntry as duplicateEntryDoc, planDuplicateEntry, sectionIdForEntry } from '../editor/entry-duplicate.js';
 import { getBuiltinTemplate } from '../templates/builtin-registry.js';
 
@@ -347,17 +347,12 @@ export function EditorMockup() {
     return () => window.removeEventListener('fl:duplicate-entry', onDuplicate);
   }, [duplicateEntry]);
 
-  const reorderEntry = (sectionId: string, from: number, to: number) => {
+  const reorderSection = (fromId: string, toId: string) => {
     const d = useEditorDoc.getState().doc;
     if (!d) return;
-    const sec = d.sections.find((s) => s.id === sectionId);
-    if (!sec) return;
-    const entries = moveEntry(sec.entries, from, to);
-    if (entries === sec.entries) return; // 同位/越界：无需更新（#107）
-    useEditorDoc.getState().applyDoc({
-      ...d,
-      sections: d.sections.map((s) => (s.id === sectionId ? { ...s, entries } : s)),
-    });
+    const sections = moveSection(d.sections, fromId, toId);
+    if (sections === d.sections) return;
+    useEditorDoc.getState().applyDoc({ ...d, sections });
   };
 
   // 命令事件：返回简历库
@@ -476,7 +471,7 @@ export function EditorMockup() {
       {leftOpen ? (
         <>
           <LeftPanel width={leftWidth}>
-            <OutlineTreeLive doc={canvasDoc} onReorderEntry={reorderEntry} />
+            <OutlineTreeLive doc={canvasDoc} onReorderSection={reorderSection} />
           </LeftPanel>
           <SidebarResizer side="left" />
         </>

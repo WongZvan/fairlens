@@ -1,50 +1,31 @@
 /**
- * 大纲完整树模型（#118）：纯函数，组件只负责渲染。
- * 规则（用户 2026-11-05 拍板）：
+ * 大纲分区模型（#133 用户 2026-12-01 修订）：树只显示分区，不显示条目/字段/技能叶节点。
+ * 规则：
  * - 分区标题=section.title（空则回落类型 i18n）；所有分区都显示（含空基本信息）；
- * - 条目全部显示（#127 起含空条目——新建条目必须先在大纲里可见，否则无法排序/定位；标题回落「未命名条目」）；
- * - basicFields/skillGroups 作为只读导航叶节点。
+ * - 分区行可拖拽调整顺序（原始 Section 供父层按 doc.sections 写回）；
+ * - entryCount 只计可见条目（纯段落条目不计入条目数）。
  */
-import type { BasicField, Entry, ResumeDoc, Section, SkillGroup } from '@fairlens/shared';
+import type { ResumeDoc, Section } from '@fairlens/shared';
 
 export interface OutlineSection {
-  /** 原始 section（拖拽排序需要原始 entries 索引） */
+  /** 原始 section（拖拽排序需要原始 id/顺序） */
   section: Section;
   id: string;
   type: Section['type'];
   /** null = 组件回落类型 i18n */
   title: string | null;
-  entries: Entry[];
-  fields: BasicField[];
-  skills: SkillGroup[];
-  hasChildren: boolean;
+  /** 可见条目数（不含 plain 段落条目） */
+  entryCount: number;
 }
 
 export function buildOutlineTree(doc: ResumeDoc): OutlineSection[] {
-  return doc.sections.map((section) => {
-    // #132 纯段落条目不是可排序的「条目」：不进大纲，避免出现一堆「未命名条目」
-    const entries = section.entries.filter((entry) => entry.plain !== true);
-    const fields = section.basicFields ?? [];
-    const skills = section.skills ?? [];
-    return {
-      section,
-      id: section.id,
-      type: section.type,
-      title: section.title.trim() || null,
-      entries,
-      fields,
-      skills,
-      hasChildren: entries.length > 0 || fields.length > 0 || skills.length > 0,
-    };
-  });
-}
-
-export function outlineFieldLabel(field: BasicField): string {
-  return field.value.trim() || field.label;
-}
-
-export function outlineSkillLabel(group: SkillGroup): string {
-  return group.items.map((item) => item.trim()).filter(Boolean).join(' · ') || group.name;
+  return doc.sections.map((section) => ({
+    section,
+    id: section.id,
+    type: section.type,
+    title: section.title.trim() || null,
+    entryCount: section.entries.filter((entry) => entry.plain !== true).length,
+  }));
 }
 
 /**

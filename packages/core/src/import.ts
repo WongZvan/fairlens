@@ -28,7 +28,7 @@ export interface ImportBlock {
   source: ImportSource;
   /** 原始行文字（含项目符号/未归一化空白）；原文抽屉优先显示 */
   rawText?: string;
-  /** 原文行首符号（如 •、*、1.）；结构器剥掉后仍可追溯 */
+  /** 原文行首 Markdown 列表符（如 *、1.）；原文件排版符号（• 等）保留在 rawText */
   marker?: string;
   /** PDF 等几何排版来源：用于段落续行合并（同 x/字号/行距） */
   layout?: { fontSize?: number; x?: number; y?: number; gap?: number };

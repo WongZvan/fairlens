@@ -4,7 +4,7 @@
  */
 import * as mammoth from 'mammoth';
 import type { ImportBlock, ImportIssue, ImportParseResult } from '@fairlens/core';
-import { splitImportMarker } from '@fairlens/core';
+import { splitMarkdownMarker } from '@fairlens/core';
 
 function textOf(el: Element): string {
   return (el.textContent ?? '').replace(/\s+/g, ' ').trim();
@@ -28,7 +28,7 @@ export function blocksFromHtml(html: string): ImportParseResult {
   const push = (text: string, kind: ImportBlock['kind'], depth?: 0 | 1 | 2) => {
     const raw = text.trim();
     if (!raw) return;
-    const split = splitImportMarker(raw);
+    const split = splitMarkdownMarker(raw);
     order += 1;
     blocks.push({
       id: `docx-${order}`,

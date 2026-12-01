@@ -20,7 +20,7 @@ import type {
   ImportRawBlock,
   ImportStructurer,
 } from './import.js';
-import { splitImportMarker } from './import-markers.js';
+import { splitMarkdownMarker } from './import-markers.js';
 
 const SECTION_ALIASES: Record<string, { type: string; title: string }> = {
   基本信息: { type: 'basic', title: '基本信息' },
@@ -144,8 +144,13 @@ function isPdfParagraph(block: ImportBlock): boolean {
 }
 
 /** 同页、同 x、相近字号、行距≤1.9 倍行高 → 视为同一段落的续行 */
+const VISUAL_BULLET = /^[•●○◦▪▫■□◆◇‣⁃]/;
+
 function canMergeParagraph(prev: ImportBlock, next: ImportBlock): boolean {
   if (!isPdfParagraph(prev) || !isPdfParagraph(next)) return false;
+  // 原文件的项目符号行（非 Markdown）是段落起点：不能把下一条吞进上一条；
+  // 其后的续行仍可并入这一条，避免一个要点在 PDF 里被逐行截断。
+  if (VISUAL_BULLET.test(norm(next.text))) return false;
   if (prev.source.page !== next.source.page) return false;
   // 段落已结束（句末标点）不再并下一行；冒号/项目符号后的下一行也不算续行
   if (/[。！？；：:!?;]$/.test(norm(prev.text))) return false;
@@ -159,7 +164,11 @@ function canMergeParagraph(prev: ImportBlock, next: ImportBlock): boolean {
   return (b.gap ?? size * 2) <= size * 2.2;
 }
 const keyOf = (text: string) => {
-  const m = norm(text).match(/^(.{1,10})[：:]\s*(.*)$/);
+  const clean = norm(text);
+  // `• 业务流程梳理：…` 是原文件正文（#132 只认 Markdown 列表），不能当 key:value 字段，
+  // 否则会在冒号处把一条段落截断成单行、续行另起。
+  if (VISUAL_BULLET.test(clean)) return null;
+  const m = clean.match(/^(.{1,10})[：:]\s*(.*)$/);
   return m ? { label: norm(m[1]!), value: norm(m[2]!) } : null;
 };
 
@@ -188,7 +197,7 @@ const isDateOnly = (text: string) => {
 
 function entryFromLine(text: string): DraftEntry | null {
   const clean = norm(text);
-  if (!clean || clean.startsWith('•')) return null;
+  if (!clean || VISUAL_BULLET.test(clean)) return null;
   const date = parseDateRangeText(clean);
   const hasSeparator = /[·|｜]/.test(clean);
   if (!date && !hasSeparator) return null;
@@ -330,7 +339,7 @@ function parseSkills(builder: Builder, section: DraftSection, blocks: ImportBloc
     }
     const text = norm(block.text);
     if (!text) continue;
-    if (block.kind === 'bullet' || /^[•\-·◆]\s*/.test(text)) {
+    if (block.kind === 'bullet') {
       if (last) {
         last.items.push(...splitItems(text.replace(/^[•\-·◆]\s*/, '')));
         last.blockIds.push(block.id);
@@ -348,7 +357,9 @@ function parseSkills(builder: Builder, section: DraftSection, blocks: ImportBloc
 function skillNeedsEntryFallback(content: ImportBlock[]): boolean {
   const hasKey = content.some((b) => b.kind !== 'bullet' && !!keyOf(b.text));
   const hasSubheading = content.some((b) => b.kind === 'paragraph' && !b.marker && !keyOf(b.text) && !isDateOnly(b.text));
-  const hasBullets = content.some((b) => b.kind === 'bullet' || !!b.marker);
+  // 原文件的项目符号（非 Markdown）现在也是段落；技能区仍需降级为普通分区，
+  // 否则「子标题 + • 长句」会被当成无法归类的行塞进待整理。
+  const hasBullets = content.some((b) => b.kind === 'bullet' || !!b.marker || VISUAL_BULLET.test(norm(b.text)));
   return hasBullets && (hasSubheading || !hasKey);
 }
 
@@ -420,25 +431,35 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
       && !/[：:，。；,;]/.test(text)
       && !/[·|｜]/.test(text)
       && block.kind === 'paragraph'
-      && !block.marker;
+      && !block.marker
+      && !/^[•●○◦▪▫■□◆◇‣⁃]/.test(text);
+  };
+
+  /** 下一块是 Markdown 要点或原文件项目符号正文（可承接上一行的职位名） */
+  const nextIsBulletContent = (index: number): boolean => {
+    const next = blocks[index + 1];
+    return !!next && (next.kind === 'bullet' || VISUAL_BULLET.test(norm(next.text)));
   };
 
   /** 公司/职位分行：当前行后面 1–2 块内出现日期或要点，才把它当条目头缓冲 */
   const nextLooksLikeEntryContent = (index: number): boolean => {
     const next = blocks[index + 1];
     if (!next) return false;
-    if (next.kind === 'bullet' || isDateOnly(next.text)) return true;
+    if (next.kind === 'bullet' || VISUAL_BULLET.test(norm(next.text)) || isDateOnly(next.text)) return true;
     const after = blocks[index + 2];
-    return isShortHeader(next) && !!after && (after.kind === 'bullet' || isDateOnly(after.text));
+    return isShortHeader(next) && !!after
+      && (after.kind === 'bullet' || VISUAL_BULLET.test(norm(after.text)) || isDateOnly(after.text));
   };
 
   for (let i = 0; i < blocks.length; i += 1) {
     const block = blocks[i]!;
-    const markerSplit = block.marker ? { text: block.text, marker: block.marker } : splitImportMarker(block.text);
+    const markerSplit = block.kind === 'bullet' && !block.marker
+      ? splitMarkdownMarker(block.text)
+      : { text: block.text, marker: block.marker };
     const text = norm(markerSplit.text);
     if (!text) continue;
 
-    if (block.kind === 'bullet' || markerSplit.marker) {
+    if (block.kind === 'bullet') {
       // 只有“短行 + 要点”而没有日期：按子标题/段落保留，不猜成条目头
       // （「项目职责」「个人职责」等标签不应变成空条目）
       if (pendingHeader.length) flushPendingParagraph();
@@ -484,11 +505,9 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
       && !current.plain
       && current.org
       && !current.role
-      && !current.start
-      && !current.end
-      && !current.ongoing
       && current.bullets.length === 0
-      && nextLooksLikeEntryContent(i)
+      // 职位行必须紧接要点；若下一行也是短标题，可能是下一份工作，不能串成职位
+      && nextIsBulletContent(i)
     ) {
       current.role = norm(text);
       builder.setDest([block.id], section.title);

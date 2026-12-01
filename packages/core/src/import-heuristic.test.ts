@@ -59,7 +59,7 @@ describe('启发式结构器：姓名/标题', () => {
       b('b6', '教育经历'),
       b('b7', '华中科技大学 · 软件工程 · 本科'),
       b('b8', '2022.09 – 2026.06'),
-      b('b9', '• GPA 3.6/4.0'),
+      b('b9', '* GPA 3.6/4.0', 'bullet'),
     ];
     const draft = structureHeuristic(blocks, ctx());
     const basic = draft.sections.find((s) => s.type === 'basic')!;
@@ -165,7 +165,7 @@ describe('启发式结构器：姓名/标题', () => {
     for (let i = 1; i <= 9; i += 1) {
       blocks.push(b(`o${i}`, `公司${i} · 前端开发`));
       blocks.push(b(`d${i}`, '2024.01 – 2024.12'));
-      blocks.push(b(`x${i}`, `• 成果${i}`, 'bullet'));
+      blocks.push(b(`x${i}`, `* 成果${i}`, 'bullet'));
     }
     const draft = structureHeuristic(blocks, ctx());
     const section = draft.sections.find((s) => s.type === 'experience')!;
@@ -198,8 +198,8 @@ describe('启发式结构器：分区/条目/技能/原文去向', () => {
     b('b5', '教育经历'),
     b('b6', '华中科技大学 · 软件工程 · 本科'),
     b('b7', '2022.09 – 2026.06'),
-    b('b8', '• GPA 3.6/4.0'),
-    b('b9', '• 校级奖学金两次'),
+    b('b8', '* GPA 3.6/4.0', 'bullet'),
+    b('b9', '* 校级奖学金两次', 'bullet'),
     b('b10', '技能'),
     b('b11', '语言：TypeScript、JavaScript、SQL'),
     b('b12', '框架：React、Vite'),
@@ -337,6 +337,50 @@ describe('启发式结构器：原文件内容结构（#132）', () => {
     const paragraph = plain.bullets.find((b) => b.kind === 'paragraph')!;
     expect(paragraph.text).toBe('第一行介绍，第二行继续。');
     expect(paragraph.blockIds).toEqual(['b2', 'b3']);
+  });
+
+  it('PDF 原文件项目符号行不截断：带冒号的要点与续行合并成一条段落，下一条要点另起', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'XXXX科技有限公司 2024-10 – 2026-09', { layout: { fontSize: 10, x: 15, y: 801, gap: 16 } }),
+      pdf('b3', '人工智能应用开发工程师', { layout: { fontSize: 10, x: 15, y: 783, gap: 18 } }),
+      pdf('b4', '• 业务流程梳理：面向第三方商单业务，梳理需求到结案的全链路，', { layout: { fontSize: 10, x: 20, y: 662, gap: 18 } }),
+      pdf('b5', '把原先分散在表格、聊天记录与邮件里的前置工作收敛到一次对话，', { layout: { fontSize: 10, x: 26.3, y: 647, gap: 15 } }),
+      pdf('b6', '并用多智能体循环编排完成后续跟进。', { layout: { fontSize: 10, x: 26.3, y: 632, gap: 15 } }),
+      pdf('b7', '• 多智能体架构：按业务职责边界划分角色', { layout: { fontSize: 10, x: 20, y: 611, gap: 21 } }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    const entry = exp.entries[0]!;
+    expect(entry).toMatchObject({ org: 'XXXX科技有限公司', role: '人工智能应用开发工程师' });
+    const paragraphs = entry.bullets.filter((b) => b.kind === 'paragraph');
+    expect(paragraphs).toHaveLength(2);
+    expect(paragraphs[0]!.text).toMatch(/^• 业务流程梳理：/);
+    expect(paragraphs[0]!.text).toContain('并用多智能体循环编排完成后续跟进。');
+    expect(paragraphs[0]!.blockIds).toEqual(['b4', 'b5', 'b6']);
+    expect(paragraphs[1]!.text).toMatch(/^• 多智能体架构：/);
+    expect(draft.inbox).toHaveLength(0);
+  });
+
+  it('原文件项目符号 + 子标题：技能区降级为普通分区，符号与长句都保留', () => {
+    const blocks = [
+      pdf('b1', '专业技能'),
+      pdf('b2', 'Agent 与编排'),
+      pdf('b3', '• 能独立实现 ReAct、Plan-and-Execute 等范式'),
+      pdf('b4', '• 按角色拆分多智能体协作流程'),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const skill = draft.sections.find((x) => x.title === '专业技能')!;
+    expect(skill.type).toBe('custom');
+    const plain = skill.entries[0]!;
+    expect(plain.plain).toBe(true);
+    expect(plain.bullets.map((b) => b.kind)).toEqual(['paragraph', 'paragraph', 'paragraph']);
+    expect(plain.bullets.map((b) => b.text)).toEqual([
+      'Agent 与编排',
+      '• 能独立实现 ReAct、Plan-and-Execute 等范式',
+      '• 按角色拆分多智能体协作流程',
+    ]);
+    expect(draft.inbox).toHaveLength(0);
   });
 
   it('专业技能为「子标题+要点」时降级为普通分区，保留子标题与长要点', () => {

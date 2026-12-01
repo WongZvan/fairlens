@@ -11,8 +11,8 @@ const SAMPLE = `个人简历
 教育经历
 华中科技大学 · 软件工程 · 本科
 2022.09 – 2026.06
-• GPA 3.6/4.0
-• 校级奖学金两次
+* GPA 3.6/4.0
+* 校级奖学金两次
 
 技能
 语言：TypeScript、JavaScript、SQL`;
@@ -51,6 +51,85 @@ test('粘贴导入：检查页保留标题/姓名，导入并打开，只创建�
   await page.getByRole('button', { name: '返回简历库' }).click();
   await expect(page.getByRole('button', { name: '打开 个人简历' })).toBeVisible();
   expect(await page.locator('.lib-card').count()).toBe(before + 1);
+});
+
+test('Markdown 列表才生成要点：原文件 • 段落保留符号，正文可手动加要点', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+教育经历
+华中科技大学 · 软件工程 · 本科
+2022.09 – 2026.06
+* 星号要点
+• 原文件项目符号段落`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+
+  await expect(page.locator('textarea.is-bullet')).toHaveCount(1);
+  const bulletValues = await page.locator('textarea.is-bullet').evaluateAll((els) =>
+    els.map((e) => (e as HTMLTextAreaElement).value),
+  );
+  expect(bulletValues).toEqual(['星号要点']);
+  const paragraphValues = await page.locator('textarea.is-paragraph').evaluateAll((els) =>
+    els.map((e) => (e as HTMLTextAreaElement).value),
+  );
+  expect(paragraphValues.some((v) => v.includes('• 原文件项目符号段落'))).toBe(true);
+
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  const bullets = canvas.locator('li[data-type="fl-bullet"]:not([data-kind="paragraph"])');
+  await expect(bullets).toHaveCount(1);
+  await expect(canvas.locator('li[data-kind="paragraph"]').filter({ hasText: '• 原文件项目符号段落' })).toHaveCount(1);
+
+  // 正文里输入 Markdown 前缀 `* ` 才转成要点；普通段落不会自动加标记
+  const paragraph = canvas.locator('li[data-kind="paragraph"]').filter({ hasText: '• 原文件项目符号段落' }).first();
+  await paragraph.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.type('* ');
+  await expect(bullets.filter({ hasText: '• 原文件项目符号段落' })).toHaveCount(1);
+  await expect(canvas.locator('li[data-kind="paragraph"]').filter({ hasText: '• 原文件项目符号段落' })).toHaveCount(0);
+});
+
+test('大纲树只显示分区：无条目/字段叶节点，分区行可拖拽换序', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+基本信息
+姓名：张三
+教育经历
+华中科技大学 · 软件工程 · 本科
+2022.09 – 2026.06
+* 星号要点`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const rows = page.locator('.tree-item.section-row');
+  await expect(rows).toHaveCount(2);
+  await expect(page.locator('.tree-item.sub')).toHaveCount(0);
+  await expect(page.locator('.tree-item.leaf')).toHaveCount(0);
+  await expect(page.locator('.tree-leaf-label')).toHaveCount(0);
+  await expect(rows.nth(0).locator('.tree-label')).toHaveText('基本信息');
+  await expect(rows.nth(1).locator('.tree-label')).toHaveText('教育经历');
+
+  const handle = rows.nth(1).locator('.tree-drag');
+  const target = rows.nth(0);
+  const hb = await handle.boundingBox();
+  const tb = await target.boundingBox();
+  expect(hb).not.toBeNull();
+  expect(tb).not.toBeNull();
+  await page.mouse.move(hb!.x + hb!.width / 2, hb!.y + hb!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hb!.x + hb!.width / 2, hb!.y + hb!.height / 2 - 6, { steps: 2 });
+  await page.mouse.move(tb!.x + tb!.width / 2, tb!.y + tb!.height / 2, { steps: 10 });
+  await page.mouse.up();
+  await expect(rows.nth(0).locator('.tree-label')).toHaveText('教育经历');
+  await expect(rows.nth(1).locator('.tree-label')).toHaveText('基本信息');
+
+  // 键盘等同：聚焦拖拽把手 → Space 拿起 → 方向键移动 → Space 放下
+  const keyboardHandle = rows.nth(0).locator('.tree-drag');
+  await keyboardHandle.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(0).locator('.tree-label')).toHaveText('基本信息');
+  await expect(rows.nth(1).locator('.tree-label')).toHaveText('教育经历');
 });
 
 test('清空姓名导入：页头保持空，导出被拦截', async ({ page }) => {
@@ -138,7 +217,7 @@ test('回归：首行个人简历 + 显式空姓名 → 标题保留、姓名空
 教育经历
 华中科技大学 · 软件工程 · 本科
 2022.09 – 2026.06
-• GPA 3.6/4.0`);
+* GPA 3.6/4.0`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
   await expect(page.locator('.imp-result.clean')).toBeVisible();
   await expect(page.getByLabel('简历标题')).toHaveValue('个人简历');
@@ -165,7 +244,7 @@ test('回归：双联系方式 → 基本信息那条采用，页头那条留在
 教育经历
 华中科技大学 · 软件工程 · 本科
 2022.09 – 2026.06
-• GPA 3.6/4.0`);
+* GPA 3.6/4.0`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
   await expect(page.locator('.imp-result.issues')).toBeVisible();
   await expect(page.locator('.imp-issues')).toContainText('页头联系方式');
@@ -193,7 +272,7 @@ test('重复邮箱 + 同行手机号：成品保留手机号与邮箱', async ({
 教育经历
 华中科技大学 · 软件工程 · 本科
 2022.09 – 2026.06
-• GPA 3.6/4.0`);
+* GPA 3.6/4.0`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
   await expect(page.locator('.imp-result.clean')).toBeVisible();
   await page.getByRole('button', { name: '先检查内容' }).click();
@@ -216,7 +295,7 @@ test('无基本信息标题：显式姓名/意向优先，裸页头姓名进待�
 教育经历
 华中科技大学 · 软件工程 · 本科
 2022.09 – 2026.06
-• GPA 3.6/4.0`);
+* GPA 3.6/4.0`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
   await page.getByRole('button', { name: '先检查内容' }).click();
   await expect(page.getByLabel('姓名')).toHaveValue('李四');
@@ -237,7 +316,7 @@ test('页头手机+邮箱：两行都保留，干净结果不丢邮箱', async (
 教育经历
 华中科技大学 · 软件工程 · 本科
 2022.09 – 2026.06
-• GPA 3.6/4.0`);
+* GPA 3.6/4.0`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
   await expect(page.locator('.imp-result.clean')).toBeVisible();
   await page.getByRole('button', { name: '先检查内容' }).click();
@@ -258,7 +337,7 @@ test('日期编辑：输入过程不改写，导入后画布保留 2024-10 – 2
 教育经历
 华中科技大学 · 软件工程 · 本科
 2024-01 – 2024-06
-• GPA 3.6/4.0`);
+* GPA 3.6/4.0`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
   await page.getByRole('button', { name: '先检查内容' }).click();
   const date = page.getByPlaceholder('起止时间');
@@ -401,7 +480,7 @@ test('篇幅软上限：9 条经历全部保留并提示会分页', async ({ pag
   await page.locator('.lib-import').click();
   const lines = ['张三', '基本信息', '姓名：张三', '实习经历'];
   for (let i = 0; i < 9; i += 1) {
-    lines.push(`公司${i + 1} · 前端开发`, '2024.01 – 2024.12', `• 第 ${i + 1} 条成果`);
+    lines.push(`公司${i + 1} · 前端开发`, '2024.01 – 2024.12', `* 第 ${i + 1} 条成果`);
   }
   await page.fill('#imp-paste-text', lines.join('\n'));
   await page.getByRole('button', { name: '解析这段文本' }).click();
@@ -433,7 +512,7 @@ test('待整理内容可指派到分区，原文去向同步', async ({ page }) 
 教育经历
 华中科技大学 · 软件工程 · 本科
 2022.09 – 2026.06
-• GPA 3.6/4.0`);
+* GPA 3.6/4.0`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
   await page.getByRole('button', { name: '先检查内容' }).click();
   await expect(page.locator('.imp-inbox')).toContainText('一段无法归类的说明');
@@ -482,7 +561,7 @@ test('导出前守关：待整理内容存在时先确认，取消不导出', as
 教育经历
 华中科技大学 · 软件工程 · 本科
 2022.09 – 2026.06
-• GPA 3.6/4.0`);
+* GPA 3.6/4.0`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
   await page.getByRole('button', { name: '直接导入' }).click();
   await expect(page.locator('.ProseMirror')).toBeVisible();
@@ -541,13 +620,21 @@ test('原文件内容结构：段落/要点/条目头/跨页标题/技能子标�
 
   const skill = await cardByTitle('专业技能');
   await expect(skill.locator('.imp-block-kap').first()).toHaveText('段落');
-  await expect(skill.locator('textarea.is-bullet')).toHaveCount(2);
+  const skillValues = await skill.locator('textarea').evaluateAll((els) =>
+    els.map((e) => (e as HTMLTextAreaElement).value),
+  );
+  expect(skillValues).toContain('Agent 与编排');
+  expect(skillValues.some((v) => v.includes('• 能独立实现 ReAct'))).toBe(true);
+  expect(skillValues.some((v) => v.includes('• 按角色拆分'))).toBe(true);
+  // PDF 的 • 是排版符号，不是 Markdown 列表：保留为段落，不再自动变成要点
+  await expect(skill.locator('textarea.is-bullet')).toHaveCount(0);
 
   await page.getByRole('button', { name: '导入并打开' }).click();
   const canvas = page.locator('.ProseMirror');
   await expect(canvas).toContainText('XXXX科技有限公司');
   await expect(canvas).toContainText('大模型应用开发经验');
   expect(await canvas.locator('li[data-kind="paragraph"]').count()).toBeGreaterThan(0);
+  await expect(canvas).toContainText('• 能独立实现 ReAct');
   expect(await canvas.locator('.fl-entry-head.is-plain').first().evaluate((el) => getComputedStyle(el).display)).toBe('none');
 });
 
@@ -592,7 +679,7 @@ test('获奖年份：检查页与画布都可见，不进隐藏条目头', async
   await page.locator('.lib-import').click();
   await page.fill('#imp-paste-text', `张三
 获奖经历
-• 年度杰出员工
+* 年度杰出员工
 2024`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
   await page.getByRole('button', { name: '先检查内容' }).click();
@@ -640,7 +727,7 @@ test('条目计数同口径：段落引言不计入篇幅守关', async ({ page 
   await page.locator('.lib-import').click();
   const lines = ['张三', '基本信息', '姓名：张三', '实习经历', '一段引言正文。'];
   for (let i = 1; i <= 8; i += 1) {
-    lines.push(`公司${i} · 前端开发`, '2024.01 – 2024.12', `• 成果${i}`);
+    lines.push(`公司${i} · 前端开发`, '2024.01 – 2024.12', `* 成果${i}`);
   }
   await page.fill('#imp-paste-text', lines.join('\n'));
   await page.getByRole('button', { name: '解析这段文本' }).click();

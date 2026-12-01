@@ -1,20 +1,20 @@
 /**
- * 结构树（m1.5；#118 完整树）：从真 ResumeDoc 派生大纲（点击滚动定位画布块）。
- * 标题=section.title（画布 h3 可编辑，实时同步；空标题回落类型 i18n）；
- * 所有分区都显示；条目仅含有 bullet 的（可拖拽排序）；basicFields/skillGroups 为只读导航叶节点。
+ * 结构树（m1.5；#133 用户 2026-12-01 拍板）：树只显示分区（个人信息/工作经历/项目经历/技能…），
+ * 不显示条目、字段、技能组与要点；分区行可拖拽调整顺序（写回 doc.sections）。
  */
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { ChevronDown, ChevronRight, GripVertical, PanelLeftClose } from 'lucide-react';
+import { GripVertical, PanelLeftClose } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { ResumeDoc } from '@fairlens/shared';
 import { useMockup } from '../../stores/mockup.js';
-import { buildOutlineTree, outlineFieldLabel, outlineSectionLabel, outlineSkillLabel } from './outline-model.js';
+import { buildOutlineTree, outlineSectionLabel } from './outline-model.js';
 
 interface TreeProps {
   doc: ResumeDoc;
-  onReorderEntry: (sectionId: string, from: number, to: number) => void;
+  /** 分区拖拽排序：from/to 均为分区 id（父层按 doc.sections 顺序写回） */
+  onReorderSection: (fromId: string, toId: string) => void;
 }
 
 const SECTION_TYPE_KEY: Record<string, string> = {
@@ -22,14 +22,18 @@ const SECTION_TYPE_KEY: Record<string, string> = {
   project: 'paper.proj', skill: 'paper.skills',
 };
 
-export function OutlineTreeLive({ doc, onReorderEntry }: TreeProps) {
+export function OutlineTreeLive({ doc, onReorderSection }: TreeProps) {
   const { t } = useTranslation();
   const toggleLeft = useMockup((s) => s.toggleLeft);
-  const collapsedSections = useMockup((s) => s.collapsedSections);
-  const toggleSection = useMockup((s) => s.toggleSection);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
-
   const sections = buildOutlineTree(doc);
+
+  /** 键盘等价：分区把手聚焦时 ↑/↓ 直接换一位（不进入 drag 态） */
+  const moveSectionBy = (id: string, delta: -1 | 1) => {
+    const index = sections.findIndex((s) => s.section.id === id);
+    const target = sections[index + delta];
+    if (target) onReorderSection(id, target.section.id);
+  };
 
   const scrollTo = (blockId: string) => {
     const el = document.querySelector(`[data-block-id="${blockId}"]`);
@@ -47,118 +51,72 @@ export function OutlineTreeLive({ doc, onReorderEntry }: TreeProps) {
       {sections.length === 0 ? (
         <p className="outline-empty">{t('editor.outlineEmpty')}</p>
       ) : (
-        sections.map((item) => {
-          const { section, entries, fields, skills, hasChildren } = item;
-          const name = outlineSectionLabel(section, t, SECTION_TYPE_KEY);
-          const collapsed = collapsedSections.includes(section.id);
-          return (
-            <div key={section.id}>
-              <div className="tree-item section-row">
-                {hasChildren ? (
-                  <button
-                    type="button"
-                    className="tree-toggle"
-                    aria-expanded={!collapsed}
-                    aria-label={t(collapsed ? 'editor.expandSection' : 'editor.collapseSection', { name })}
-                    onClick={() => toggleSection(section.id)}
-                  >
-                    {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                  </button>
-                ) : (
-                  <span className="tree-toggle-spacer" aria-hidden="true" />
-                )}
-                <button type="button" className="tree-label" onClick={() => scrollTo(section.id)}>{name}</button>
-              </div>
-              {!collapsed && (
-                <>
-                  {fields.map((field) => (
-                    <OutlineLeaf
-                      key={field.id}
-                      label={outlineFieldLabel(field)}
-                      onClick={() => scrollTo(field.id)}
-                    />
-                  ))}
-                  {skills.map((group) => (
-                    <OutlineLeaf
-                      key={group.id}
-                      label={outlineSkillLabel(group)}
-                      onClick={() => scrollTo(group.id)}
-                    />
-                  ))}
-                  {entries.length > 0 && (
-                    <DndContext
-                      sensors={sensors}
-                      collisionDetection={closestCenter}
-                      onDragEnd={(e) => {
-                        const { active, over } = e;
-                        if (!over || active.id === over.id) return;
-                        // 过滤后的展示序 ≠ 原数组序：按 entry id 回定位原索引（防拖拽错位）
-                        const from = section.entries.findIndex((en) => en.id === active.id);
-                        const to = section.entries.findIndex((en) => en.id === over.id);
-                        if (from === -1 || to === -1) return;
-                        onReorderEntry(section.id, from, to);
-                      }}
-                    >
-                      <SortableContext items={entries.map((en) => en.id)} strategy={verticalListSortingStrategy}>
-                        {entries.map((entry) => (
-                          <SortableEntry
-                            key={entry.id}
-                            id={entry.id}
-                            label={`${entry.org || t('editor.untitledEntry')}${entry.role ? ' · ' + entry.role : ''}`}
-                            onClick={() => scrollTo(entry.id)}
-                          />
-                        ))}
-                      </SortableContext>
-                    </DndContext>
-                  )}
-                </>
-              )}
-            </div>
-          );
-        })
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragEnd={(e) => {
+            const { active, over } = e;
+            if (!over || active.id === over.id) return;
+            onReorderSection(String(active.id), String(over.id));
+          }}
+        >
+          <SortableContext items={sections.map((s) => s.section.id)} strategy={verticalListSortingStrategy}>
+            {sections.map((item) => (
+              <SortableSection
+                key={item.section.id}
+                id={item.section.id}
+                label={outlineSectionLabel(item.section, t, SECTION_TYPE_KEY)}
+                count={item.entryCount}
+                countLabel={t('editor.sectionEntryCount', { count: item.entryCount })}
+                dragLabel={t('editor.reorderSection')}
+                onClick={() => scrollTo(item.section.id)}
+                onMove={(delta) => moveSectionBy(item.section.id, delta)}
+              />
+            ))}
+          </SortableContext>
+        </DndContext>
       )}
     </div>
   );
 }
 
-/** 只读导航叶节点（基本信息字段/技能组）：不可拖拽，点击纸面定位 */
-function OutlineLeaf({ label, onClick }: { label: string; onClick: () => void }) {
+function SortableSection({ id, label, count, countLabel, dragLabel, onClick, onMove }: {
+  id: string; label: string; count: number; countLabel: string; dragLabel: string; onClick: () => void;
+  onMove: (delta: -1 | 1) => void;
+}) {
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
   return (
-    <div className="tree-item sub leaf" onClick={onClick}>
-      <span className="tree-dot" aria-hidden="true" />
-      <span
-        className="tree-leaf-label"
-        role="button"
-        tabIndex={0}
+    <div
+      className="tree-item section-row"
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.6 : 1 }}
+    >
+      <button
+        type="button"
+        className="tree-drag"
+        {...listeners}
+        aria-label={dragLabel}
+        title={dragLabel}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onClick();
-          }
+          if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+          e.preventDefault();
+          e.stopPropagation();
+          onMove(e.key === 'ArrowUp' ? -1 : 1);
+        }}
+      >
+        <GripVertical size={12} style={{ cursor: 'grab', touchAction: 'none' }} />
+      </button>
+      <button
+        type="button"
+        className="tree-label"
+        onClick={(e) => {
+          if ((e as unknown as { detail: number }).detail === 0) return; // 拖拽结束的合成点击不滚动
+          onClick();
         }}
       >
         {label}
-      </span>
-    </div>
-  );
-}
-
-function SortableEntry({ id, label, onClick }: { id: string; label: string; onClick: () => void }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
-  return (
-    <div
-      className="tree-item sub"
-      ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.6 : 1, cursor: 'default' }}
-      {...attributes}
-      {...listeners}
-      onClick={(e) => {
-        if ((e as unknown as { detail: number }).detail === 0) return; // 拖拽结束的合成点击不触发滚动
-        onClick();
-      }}
-    >
-      <GripVertical size={12} style={{ cursor: 'grab', touchAction: 'none' }} />
-      <span role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onClick()}>{label}</span>
+      </button>
+      <span className="tree-count" title={countLabel}>{count}</span>
     </div>
   );
 }

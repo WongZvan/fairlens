@@ -876,6 +876,41 @@ export const linkWhitespaceGuard = Extension.create({
   },
 });
 
+/**
+ * #132 Markdown 快捷列表：普通段落（kind=paragraph）行首键入 `* ` / `- ` / `+ ` / `1. `
+ * 时转成要点并去掉前缀；其他正文保持段落，不自动加项目符号。
+ */
+export const MarkdownBulletInput = Extension.create({
+  name: 'flMarkdownBulletInput',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('flMarkdownBulletInput'),
+        props: {
+          handleTextInput: (view, from, to, text) => {
+            if (text !== ' ' || from !== to) return false;
+            const { state } = view;
+            const $from = state.doc.resolve(from);
+            for (let d = $from.depth; d > 0; d -= 1) {
+              const node = $from.node(d);
+              if (node.type.name !== 'flBullet') continue;
+              if (node.attrs.kind !== 'paragraph') return false;
+              const start = $from.start(d);
+              const prefix = state.doc.textBetween(start, from, '\n', '\n');
+              if (!/^(?:[*+-]|\d{1,2}[.)])$/.test(prefix)) return false;
+              const tr = state.tr.delete(start, from);
+              tr.setNodeMarkup($from.before(d), undefined, { ...node.attrs, kind: 'bullet' });
+              view.dispatch(tr);
+              return true;
+            }
+            return false;
+          },
+        },
+      }),
+    ];
+  },
+});
+
 export const flExtensions = [
   contextMenuForward,
   linkClickPlugin,
@@ -892,6 +927,7 @@ export const flExtensions = [
   EntryNode,
   EntryHeaderNode,
   BulletNode,
+  MarkdownBulletInput,
   DocMeta,
   linkMark,
 ] as const;

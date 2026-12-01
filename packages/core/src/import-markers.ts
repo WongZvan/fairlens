@@ -1,24 +1,24 @@
 /**
- * 导入项目符号单源（#132）：三个解析器与启发式共用。
- * 只认行首符号/编号；原文符号保留在 ImportBlock.marker/rawText，展示层可用。
+ * 导入列表单源（#133，用户 2026-12-01 修订）：只有 Markdown 列表算要点。
+ *
+ * 行首 `* ` / `- ` / `+ ` / `1. `（符号后必须有空白）→ 要点；
+ * 原文件的 `• ● ◆` 等排版符号不算要点，保留在正文/rawText，避免导入后整篇被自动拆成要点。
  */
-const SYMBOL = '[•●○◦▪▫■□◆◇‣⁃*+\\-–—·]';
-const NUMBER = '(?:\\(?\\d{1,2}[.)、]|\\(\\d{1,2}\\))';
-const IMPORT_MARKER_RE = new RegExp(`^(${SYMBOL}|${NUMBER})(?![0-9])\\s*`);
+const MARKDOWN_MARKER_RE = /^(?:[*+-]|\d{1,2}[.)])\s+/;
 
 export interface ImportMarkerSplit {
   text: string;
   marker?: string;
 }
 
-/** 拆出行首 marker；text 已去掉 marker 与首尾空白 */
-export function splitImportMarker(text: string): ImportMarkerSplit {
+/** 拆出行首 Markdown marker；text 去掉 marker 与首尾空白 */
+export function splitMarkdownMarker(text: string): ImportMarkerSplit {
   const raw = text.trim();
-  const match = raw.match(IMPORT_MARKER_RE);
+  const match = raw.match(MARKDOWN_MARKER_RE);
   if (!match) return { text: raw };
-  return { marker: match[1], text: raw.slice(match[0].length).trim() };
+  return { marker: match[0].trim(), text: raw.slice(match[0].length).trim() };
 }
 
-export function hasImportMarker(text: string): boolean {
-  return IMPORT_MARKER_RE.test(text.trim());
+export function isMarkdownListLine(text: string): boolean {
+  return MARKDOWN_MARKER_RE.test(text.trim());
 }

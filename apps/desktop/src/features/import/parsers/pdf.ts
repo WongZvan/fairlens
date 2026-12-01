@@ -6,7 +6,7 @@
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { ImportBlock, ImportIssue, ImportParseResult } from '@fairlens/core';
-import { splitImportMarker } from '@fairlens/core';
+import { splitMarkdownMarker } from '@fairlens/core';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -110,9 +110,10 @@ function pageLines(items: TextItemLike[], pageWidth: number): PdfLine[] {
       && lastText.length >= 2
       && !DATE_ONLY.test(lastText);
     for (const rawText of parts.filter(Boolean)) {
-      const split = splitImportMarker(rawText);
+      const split = splitMarkdownMarker(rawText);
       out.push({
-        text: split.text,
+        // 非 Markdown 行保留原符号（`• 负责 A` 作为普通段落）；只有 Markdown 列表才剥符号
+        text: split.marker ? split.text : rawText,
         rawText,
         ...(split.marker ? { marker: split.marker } : {}),
         fontSize: Math.max(...ordered.map((i) => i.height), 10),

@@ -31,7 +31,7 @@ const SAMPLE = `个人简历
 教育经历
 华中科技大学 · 软件工程 · 本科
 2022.09 – 2026.06
-• GPA 3.6/4.0`;
+* GPA 3.6/4.0`;
 
 let container: HTMLDivElement;
 let root: Root;

@@ -399,6 +399,8 @@ export default {
     collapseSection: '收起「{{name}}」',
     outline: '大纲',
     outlineEmpty: '暂无内容',
+    reorderSection: '拖拽或按 ↑↓ 调整分区顺序',
+    sectionEntryCount: '{{count}} 条',
     untitledEntry: '未命名条目',
     untitledSection: '未命名分区',
     addEntry: '添加条目',

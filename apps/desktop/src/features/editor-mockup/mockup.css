@@ -18,34 +18,20 @@
 .tree-item { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 4px; font-size: 13px; color: var(--ade-ink); font-family: var(--ade-font-cond); }
 .tree-item svg { color: var(--ade-muted); flex: none; }
 .tree-item:hover { background: var(--ade-hover); }
-.tree-item.sub { padding-left: 26px; font-size: 12.5px; color: var(--ade-muted); }
 .tree-item.active { background: var(--ade-accent-soft); box-shadow: inset 2px 0 0 var(--ade-accent); }
 /* 大纲分区折叠（2026-11-05）：箭头独立命中区，标题仍负责滚动定位 */
 .tree-item.section-row { gap: 2px; padding-left: 4px; }
-.tree-toggle {
-  width: 20px; height: 20px; flex: none;
-  display: flex; align-items: center; justify-content: center;
-  border: 0; background: none; padding: 0;
-  border-radius: 4px; color: var(--ade-muted);
-}
-.tree-toggle:hover { background: var(--ade-hover); }
-.tree-toggle:focus-visible, .tree-label:focus-visible { outline: 2px solid var(--ade-accent); outline-offset: 1px; }
-.tree-toggle-spacer { width: 20px; height: 20px; flex: none; }
+.tree-label:focus-visible { outline: 2px solid var(--ade-accent); outline-offset: 1px; }
 .tree-label {
   flex: 1; min-width: 0; text-align: left;
   border: 0; background: none; padding: 0;
   font: inherit; color: inherit;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-/* 只读叶节点（基本信息字段/技能组）：不可拖拽，仅导航 */
-.tree-item.leaf { padding-left: 26px; font-size: 12.5px; color: var(--ade-muted); }
-.tree-dot { width: 4px; height: 4px; flex: none; border-radius: 50%; background: var(--ade-line); }
-.tree-leaf-label {
-  flex: 1; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  cursor: pointer;
-}
-.tree-leaf-label:focus-visible { outline: 2px solid var(--ade-accent); outline-offset: 1px; }
+/* #132 树只显示分区：拖拽把手 + 条目数 */
+.tree-drag { width: 18px; height: 20px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--ade-muted); cursor: grab; border: 0; background: none; padding: 0; }
+.tree-drag:active { cursor: grabbing; }
+.tree-count { font-family: var(--ade-font-mono); font-size: 10.5px; color: var(--ade-muted); margin-left: auto; padding-right: 4px; }
 .outline-empty { margin: 4px; font-size: 11px; color: var(--ade-muted); padding: 0 4px; }
 
 /* 画布区 */
