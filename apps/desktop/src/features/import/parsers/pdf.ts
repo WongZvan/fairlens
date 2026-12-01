@@ -1,17 +1,15 @@
 /**
- * PDF 文本层解析（m1.7）：pdfjs `getTextContent`，逐页报告有无文本。
- * 扫描件/图片页没有文本层 → 记入 noTextPages（确认界面必须提示，不能当作“无待处理”）。
- * 分栏/表格页只在“多行出现左右两簇非日期文字”时给低置信提示；
- * 普通单栏/右对齐日期不触发，避免把常规简历误报成需检查。
- * 不还原原版式：只按页内 y/x 聚行，交由启发式结构器分区。
+ * PDF 文本层解析（m1.7 / #132）：pdfjs `getTextContent`，逐页报告有无文本。
+ * 保留行号/字号/x/y/行距与原符号，供结构器合并段落、识别标题/条目头；
+ * 扫描件/图片页没有文本层 → noTextPages；分栏/表格只提示，不还原版式。
  */
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { ImportBlock, ImportIssue, ImportParseResult } from '@fairlens/core';
+import { splitImportMarker } from '@fairlens/core';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-const BULLET_AT_START = /^[•\-·◆▪]\s*/;
 const CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
 const DATE_ONLY =
   /^(?:19|20)\d{2}(?:[./年-]\d{1,2}月?)?(?:\s*[–—\-~至到]\s*(?:(?:19|20)\d{2}(?:[./年-]\d{1,2}月?)?|至今|现在))?$/;
@@ -27,17 +25,37 @@ interface TextItemLike {
   str?: string;
   transform?: number[];
   hasEOL?: boolean;
+  height?: number;
+  width?: number;
+  fontName?: string;
 }
 
 interface GroupItem {
   x: number;
+  width: number;
   text: string;
   eol: boolean;
+  height: number;
 }
 
 interface TextGroup {
   y: number;
   items: GroupItem[];
+}
+
+/** 页内视觉行（未做段落合并；rawText 保留原符号，layout 供启发式合并） */
+interface PdfLine {
+  text: string;
+  rawText: string;
+  marker?: string;
+  fontSize: number;
+  x: number;
+  y: number;
+  gap?: number;
+  /** 同一视觉行内相邻文字的横向空白带（分栏/表格单元格） */
+  maxGap?: number;
+  /** 行内是否出现右侧（≥55% 页宽）的中文片段 */
+  rightCJK?: boolean;
 }
 
 function groupItems(items: TextItemLike[]): TextGroup[] {
@@ -53,51 +71,73 @@ function groupItems(items: TextItemLike[]): TextGroup[] {
       group = { y, items: [] };
       groups.push(group);
     }
-    group.items.push({ x, text, eol: !!item.hasEOL });
+    group.items.push({ x, width: Number(item.width ?? 0), text, eol: !!item.hasEOL, height: Number(item.height ?? 10) });
   }
   return groups.sort((a, b) => b.y - a.y);
 }
 
-function pageLines(items: TextItemLike[]): string[] {
-  return groupItems(items).flatMap((group) => {
+function pageLines(items: TextItemLike[]): PdfLine[] {
+  const groups = groupItems(items);
+  const out: PdfLine[] = [];
+  let previousY: number | null = null;
+  for (const group of groups) {
     const ordered = group.items.sort((a, b) => a.x - b.x);
-    const lines: string[] = [];
+    const parts: string[] = [];
     let current = '';
     for (const item of ordered) {
-      // 同一 y 上 hasEOL 的项按行断开；否则横向拼接
       current += (current && !current.endsWith(' ') && !item.text.startsWith(' ') ? ' ' : '') + item.text;
       if (item.eol) {
-        lines.push(normalizeLine(current));
+        parts.push(normalizeLine(current));
         current = '';
       }
     }
-    if (current) lines.push(normalizeLine(current));
-    return lines.filter(Boolean);
-  });
+    if (current) parts.push(normalizeLine(current));
+    let maxGap = 0;
+    for (let i = 1; i < ordered.length; i += 1) {
+      const prev = ordered[i - 1]!;
+      const gap = ordered[i]!.x - (prev.x + prev.width);
+      if (gap > maxGap) maxGap = gap;
+    }
+    const lastItem = ordered[ordered.length - 1];
+    const lastText = lastItem ? normalizeLine(lastItem.text) : '';
+    const rightCJK = !!lastItem && lastItem.x >= 300
+      && (CJK.test(lastText) || /[㐀-鿿豈-﫿]/.test(lastText));
+    for (const rawText of parts.filter(Boolean)) {
+      const split = splitImportMarker(rawText);
+      out.push({
+        text: split.text,
+        rawText,
+        ...(split.marker ? { marker: split.marker } : {}),
+        fontSize: Math.max(...ordered.map((i) => i.height), 10),
+        x: Math.min(...ordered.map((i) => i.x)),
+        y: group.y,
+        ...(previousY === null ? {} : { gap: Math.max(0, previousY - group.y) }),
+        maxGap,
+        rightCJK,
+      });
+    }
+    previousY = group.y;
+  }
+  return out;
 }
 
 /**
- * 分栏/表格低置信：页面左侧与右侧都有多条非日期文字（至少 3 条右侧、跨 2 行）。
- * 用页级分布而不是“同一 y 必须左右成对”，左右行略微错位也能识别；
- * 普通简历的右对齐日期（2022.09 – 2026.06 / 至今）被 DATE_ONLY 排除。
+ * 分栏/表格低置信（#132）：同一视觉行里出现明显横向空白带（≥40pt）且右侧是中文，
+ * 或页面由短行主导（表格/分栏）。普通单栏正文的换行不会产生横向空白带；
+ * 右对齐日期只有 1–2 行，不构成 3 行以上的并排结构。
  */
-function likelyWideLayout(items: TextItemLike[], pageWidth: number): boolean {
+function likelyWideLayout(lines: PdfLine[], pageWidth: number): boolean {
+  const content = lines.filter((line) => normalizeLine(line.text) && !DATE_ONLY.test(normalizeLine(line.text)));
+  if (content.length < 6) return false;
+  const multiColumnRows = content.filter((line) => (line.maxGap ?? 0) >= 40 && line.rightCJK).length;
+  if (multiColumnRows >= 3) return true;
+  // 同一视觉行里出现多个「标签：值」（左右栏/单元格被合并成一行，且中间无空格）
+  const multiCellRows = content.filter((line) => (normalizeLine(line.text).match(/[：:]/g) ?? []).length >= 2).length;
+  if (multiCellRows >= 3) return true;
+  // 独立成行的右侧文字（左右栏错位时两栏各自成行）
   const width = pageWidth > 0 ? pageWidth : 595;
-  let left = 0;
-  let right = 0;
-  const rightRows = new Set<number>();
-  for (const group of groupItems(items)) {
-    for (const item of group.items) {
-      const text = normalizeLine(item.text);
-      if (!text || DATE_ONLY.test(text)) continue;
-      if (item.x < width * 0.45) left += 1;
-      else if (item.x >= width * 0.55) {
-        right += 1;
-        rightRows.add(Math.round(group.y / 20));
-      }
-    }
-  }
-  return left >= 3 && right >= 3 && rightRows.size >= 2;
+  const rightLines = content.filter((line) => line.x >= width * 0.55 && (CJK.test(line.text) || /[㐀-鿿豈-﫿]/.test(line.text)));
+  return rightLines.length >= 3;
 }
 
 export async function parsePdf(arrayBuffer: ArrayBuffer): Promise<ImportParseResult> {
@@ -125,7 +165,7 @@ export async function parsePdf(arrayBuffer: ArrayBuffer): Promise<ImportParseRes
       }
       extractedPages += 1;
       const viewport = page.getViewport({ scale: 1 });
-      if (likelyWideLayout(items, viewport.width)) {
+      if (likelyWideLayout(lines, viewport.width)) {
         warnings.push({
           id: `pdf-layout-${pageNo}`,
           kind: 'low-confidence',
@@ -135,11 +175,18 @@ export async function parsePdf(arrayBuffer: ArrayBuffer): Promise<ImportParseRes
       }
       for (const line of lines) {
         order += 1;
-        const isBullet = BULLET_AT_START.test(line);
         blocks.push({
           id: `pdf-${pageNo}-${order}`,
-          text: line.replace(BULLET_AT_START, '').trim(),
-          kind: isBullet ? 'bullet' : 'paragraph',
+          text: line.text,
+          kind: line.marker ? 'bullet' : 'paragraph',
+          ...(line.marker ? { marker: line.marker } : {}),
+          rawText: line.rawText,
+          layout: {
+            fontSize: line.fontSize,
+            x: line.x,
+            y: line.y,
+            ...(line.gap === undefined ? {} : { gap: line.gap }),
+          },
           source: { kind: 'pdf', page: pageNo, index: blocks.filter((b) => b.source.page === pageNo).length + 1 },
         });
       }

@@ -318,6 +318,8 @@ export default {
     localNote: '解析在本机完成 · 支持 DOCX / PDF / 粘贴文本',
     inboxNote: '「待整理内容」会随简历一起导出；导入摘要列明去向',
     importAction: '导入并打开',
+    blockParagraph: '段落',
+    blockBullet: '要点',
     pageLabel: '第 {{page}} 页',
     indexLabel: '第 {{index}} 段',
     saveFirst: '当前简历有未保存的更改：请先保存或丢弃，再导入新简历。',

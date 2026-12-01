@@ -21,6 +21,8 @@ export function EntryHeaderView({ node, editor, updateAttributes }: NodeViewProp
     node.attrs.end as string | null,
     node.attrs.ongoing as boolean | null,
   );
+  /** #132 纯段落条目（导入「个人简介」等）：无条目头，整个 NodeView 不渲染 */
+  const plain = node.attrs.plain === true;
 
   // 菜单关闭后焦点归还到 ⋯（Esc 从 portal 菜单项退出时尤其需要）
   const wasMenuOpen = useRef(false);
@@ -30,7 +32,11 @@ export function EntryHeaderView({ node, editor, updateAttributes }: NodeViewProp
   }, [menuOpen]);
 
   return (
-    <NodeViewWrapper className="fl-entry-head" data-type="fl-entry-header" contentEditable={false}>
+    <NodeViewWrapper
+      className={`fl-entry-head${plain ? ' is-plain' : ''}`}
+      data-type="fl-entry-header"
+      contentEditable={false}
+    >
       <div
         className="row"
         role="button"

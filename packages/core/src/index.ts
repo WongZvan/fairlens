@@ -7,4 +7,5 @@ export * from './doc-projection.js';
 export * from './doc-equality.js';
 export * from './doc-stats.js';
 export * from './import.js';
+export * from './import-markers.js';
 export * from './import-heuristic.js';

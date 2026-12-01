@@ -116,6 +116,20 @@ article[data-type="fl-entry"] > li[data-type="fl-bullet"][data-depth="2"]::befor
   height: 1.1mm;
 }
 
+/* #132 段落块：无项目符号、无缩进（内容排版规则，屏幕=导出） */
+article[data-type="fl-entry"] > li[data-type="fl-bullet"][data-kind="paragraph"] {
+  padding-left: 0;
+  margin: 1.2mm 0;
+}
+article[data-type="fl-entry"] > li[data-type="fl-bullet"][data-kind="paragraph"]::before { content: none; }
+article[data-type="fl-entry"] > li[data-type="fl-bullet"][data-kind="paragraph"][data-depth="1"],
+article[data-type="fl-entry"] > li[data-type="fl-bullet"][data-kind="paragraph"][data-depth="2"] { margin-left: 0; }
+/* #132 纯段落条目：无条目头（屏幕 NodeView 容器 .fl-entry-head；导出为 header） */
+.fl-entry-head.is-plain,
+.fl-entry-head[data-plain="true"],
+article[data-type="fl-entry"] > header[data-type="fl-entry-header"].is-plain,
+article[data-type="fl-entry"] > header[data-type="fl-entry-header"][data-plain="true"] { display: none; }
+
 /* 基本信息字段 / 技能组（#117）：值原生编辑；label/组名保留数据但预览不显示 */
 .fl-basic-field { margin: 1mm 0; color: #33322f; font-size: 12pt; }
 .fl-field-label { display: none; }

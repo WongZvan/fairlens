@@ -227,6 +227,8 @@ export interface ProjectedLine {
   markdown: string;
   /** 层级缩进（#123）：0 省略；渲染时每级加两个空格 */
   depth?: 1 | 2;
+  /** #132 段落块：渲染时不加 `- ` 前缀（仍是可定位的内容块） */
+  kind?: 'paragraph';
 }
 
 export interface ProjectedField {
@@ -289,6 +291,7 @@ function projectEntry(entry: Entry): ProjectedEntry {
         blockId: b.id,
         markdown: runsToMarkdown(b.runs),
         ...(b.depth === 1 || b.depth === 2 ? { depth: b.depth } : {}),
+        ...(b.kind === 'paragraph' ? { kind: 'paragraph' as const } : {}),
       }))
       .filter((l) => l.markdown.length > 0),
   };
@@ -369,7 +372,9 @@ export function renderProjection(tree: DocProjection): string {
       for (const line of entry.lines) {
         // 层级缩进（#123）：每级两个空格，让模型看得出从属关系
         const indent = '  '.repeat(line.depth ?? 0);
-        out.push(`  ${indent}- ${line.markdown}  [${line.blockId}]`);
+        out.push(line.kind === 'paragraph'
+          ? `  ${indent}${line.markdown}  [${line.blockId}]`
+          : `  ${indent}- ${line.markdown}  [${line.blockId}]`);
       }
     }
     out.push('');

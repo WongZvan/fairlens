@@ -500,6 +500,8 @@ export const EntryNode = Node.create({
       end: { default: null },
       ongoing: { default: null },
       pageBreakBefore: { default: null },
+      /** #132 纯段落条目：不渲染条目头（历史缺省=普通条目） */
+      plain: { default: null },
     };
   },
   parseHTML() {
@@ -513,12 +515,13 @@ export const EntryNode = Node.create({
           end: el.getAttribute('data-end'),
           ongoing: el.getAttribute('data-ongoing') === 'true' ? true : null,
           pageBreakBefore: el.getAttribute('data-page-break-before') === 'true' ? true : null,
+          plain: el.getAttribute('data-plain') === 'true' ? true : null,
         }),
       },
     ];
   },
   renderHTML({ node }) {
-    const { id, org, role, start, end, ongoing, pageBreakBefore } = node.attrs;
+    const { id, org, role, start, end, ongoing, pageBreakBefore, plain } = node.attrs;
     return [
       'article',
       {
@@ -531,6 +534,7 @@ export const EntryNode = Node.create({
         ...(end ? { 'data-end': String(end) } : {}),
         ...(ongoing ? { 'data-ongoing': 'true' } : {}),
         ...(pageBreakBefore ? { 'data-page-break-before': 'true' } : {}),
+        ...(plain ? { 'data-plain': 'true' } : {}),
       },
       0,
     ];
@@ -596,6 +600,7 @@ export const EntryHeaderNode = Node.create({
       start: { default: null as string | null },
       end: { default: null as string | null },
       ongoing: { default: null as boolean | null },
+      plain: { default: null as boolean | null },
     };
   },
   parseHTML() {
@@ -608,12 +613,13 @@ export const EntryHeaderNode = Node.create({
           start: el.getAttribute('data-start'),
           end: el.getAttribute('data-end'),
           ongoing: el.getAttribute('data-ongoing') === 'true' ? true : null,
+          plain: el.getAttribute('data-plain') === 'true' ? true : null,
         }),
       },
     ];
   },
   renderHTML({ node }) {
-    const { id, org, role, start, end, ongoing } = node.attrs;
+    const { id, org, role, start, end, ongoing, plain } = node.attrs;
     return [
       'header',
       {
@@ -624,6 +630,7 @@ export const EntryHeaderNode = Node.create({
         ...(start ? { 'data-start': String(start) } : {}),
         ...(end ? { 'data-end': String(end) } : {}),
         ...(ongoing ? { 'data-ongoing': 'true' } : {}),
+        ...(plain ? { 'data-plain': 'true' } : {}),
       },
     ];
   },
@@ -673,6 +680,13 @@ export const BulletNode = Node.create({
         },
         renderHTML: (attrs: Record<string, unknown>) =>
           typeof attrs.depth === 'number' && attrs.depth > 0 ? { 'data-depth': String(attrs.depth) } : {},
+      },
+      /** #132 内容块形态：paragraph 纸面无项目符号、不缩进；缺省=bullet */
+      kind: {
+        default: null as string | null,
+        parseHTML: (el: HTMLElement) => (el.getAttribute('data-kind') === 'paragraph' ? 'paragraph' : null),
+        renderHTML: (attrs: Record<string, unknown>) =>
+          attrs.kind === 'paragraph' ? { 'data-kind': 'paragraph' } : {},
       },
     };
   },
@@ -996,12 +1010,14 @@ function entryOf(entry: PMNode): Section['entries'][number] {
           id: String(b.attrs?.id ?? '') || nanoid12(),
           runs: runsOf(b),
           ...(depth ? { depth } : {}),
+          ...(b.attrs?.kind === 'paragraph' ? { kind: 'paragraph' as const } : {}),
         };
       })
       .filter((b) => b.runs.length > 0),
   };
   const org = String(attrs.org ?? '').trim();
   if (org) out.org = org;
+  if (attrs.plain === true) out.plain = true;
   for (const k of ['role', 'start', 'end', 'ongoing', 'pageBreakBefore'] as const) {
     const v = attrs[k];
     if (v !== null && v !== undefined) out[k] = v; // 契约为 absent≠undefined：仅写实际存在字段
@@ -1106,7 +1122,11 @@ export function resumeDocToPm(doc: ResumeDoc): PMNode {
     for (const entry of section.entries) {
       const bullets: PMNode[] = entry.bullets.map((b) => ({
         type: 'flBullet',
-        attrs: { id: b.id, ...(b.depth ? { depth: b.depth } : {}) },
+        attrs: {
+          id: b.id,
+          ...(b.depth ? { depth: b.depth } : {}),
+          ...(b.kind === 'paragraph' ? { kind: 'paragraph' } : {}),
+        },
         content: b.runs.flatMap((r) =>
           r.text.split('\n').flatMap((seg, i) => {
             const parts: PMNode[] = [];
@@ -1131,6 +1151,7 @@ export function resumeDocToPm(doc: ResumeDoc): PMNode {
           end: entry.end ?? null,
           ongoing: entry.ongoing ?? null,
           pageBreakBefore: entry.pageBreakBefore ?? null,
+          plain: entry.plain ? true : null,
         },
         content: [
           {
@@ -1142,6 +1163,7 @@ export function resumeDocToPm(doc: ResumeDoc): PMNode {
               start: entry.start ?? null,
               end: entry.end ?? null,
               ongoing: entry.ongoing ?? null,
+              plain: entry.plain ? true : null,
             },
           },
           ...bullets,

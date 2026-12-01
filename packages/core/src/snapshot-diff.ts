@@ -68,12 +68,13 @@ function collect(doc: ResumeDoc): Map<string, Node> {
         end: en.end ?? null,
         ongoing: en.ongoing ?? null,
         pageBreakBefore: en.pageBreakBefore ?? null,
+        plain: en.plain ?? null,
       });
       map.set(e.id, {
         id: e.id,
         kind: 'entry',
         sectionId: sec.id,
-        label: [e.org, e.role].filter(Boolean).join(' · '),
+        label: e.plain ? '（段落）' : [e.org, e.role].filter(Boolean).join(' · '),
         payload: entrySelf(e),
       });
       for (const b of e.bullets) {
@@ -83,7 +84,7 @@ function collect(doc: ResumeDoc): Map<string, Node> {
           sectionId: sec.id,
           label: runsText(b),
           // depth 纳入 payload（#123）：只改缩进也必须算 changed，否则快照漏报
-          payload: { runs: b.runs, depth: b.depth ?? 0 },
+          payload: { runs: b.runs, depth: b.depth ?? 0, kind: b.kind ?? 'bullet' },
         });
       }
     }

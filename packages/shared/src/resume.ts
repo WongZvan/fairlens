@@ -14,10 +14,15 @@ export type Run = z.infer<typeof Run>;
 export const BulletDepth = z.union([z.literal(0), z.literal(1), z.literal(2)]);
 export type BulletDepth = z.infer<typeof BulletDepth>;
 
+/** #132 内容块形态：缺省=要点；paragraph 纸面/导出不渲染项目符号、不缩进 */
+export const BulletKind = z.enum(['bullet', 'paragraph']);
+export type BulletKind = z.infer<typeof BulletKind>;
+
 export const Bullet = z.object({
   id: Nanoid12,
   runs: z.array(Run).min(1),
   depth: BulletDepth.optional(),
+  kind: BulletKind.optional(),
 });
 export type Bullet = z.infer<typeof Bullet>;
 
@@ -33,6 +38,8 @@ export const Entry = z
     ongoing: z.boolean().optional(),
     bullets: z.array(Bullet),
     pageBreakBefore: z.boolean().optional(), // 语义分页标记（manifest 开关）
+    /** #132 分区级纯段落：无条目头（仅导入「个人简介」等正文区使用） */
+    plain: z.literal(true).optional(),
   })
   .strict()
   .refine((e) => !(isYearMonth(e.start) && isYearMonth(e.end)) || e.end >= e.start, {

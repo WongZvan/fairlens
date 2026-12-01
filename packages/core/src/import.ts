@@ -26,6 +26,12 @@ export interface ImportBlock {
   kind: ImportBlockKind;
   depth?: 0 | 1 | 2;
   source: ImportSource;
+  /** 原始行文字（含项目符号/未归一化空白）；原文抽屉优先显示 */
+  rawText?: string;
+  /** 原文行首符号（如 •、*、1.）；结构器剥掉后仍可追溯 */
+  marker?: string;
+  /** PDF 等几何排版来源：用于段落续行合并（同 x/字号/行距） */
+  layout?: { fontSize?: number; x?: number; y?: number; gap?: number };
 }
 
 export interface ImportRawBlock extends ImportBlock {
@@ -57,10 +63,14 @@ export interface DraftField {
   blockIds: string[];
 }
 
+export type DraftBulletKind = 'bullet' | 'paragraph';
+
 export interface DraftBullet {
   id: string;
   text: string;
   depth?: 0 | 1 | 2;
+  /** #132 段落：纸面无项目符号；缺省=要点 */
+  kind?: DraftBulletKind;
   blockIds: string[];
 }
 
@@ -72,6 +82,8 @@ export interface DraftEntry {
   end?: string;
   ongoing?: boolean;
   bullets: DraftBullet[];
+  /** #132 分区级纯段落：不渲染条目头 */
+  plain?: true;
 }
 
 export interface DraftSkillGroup {
@@ -93,6 +105,8 @@ export interface DraftSection {
 export interface DraftInboxBlock {
   id: string;
   text: string;
+  /** 原始形态；指派进分区时保持段落/要点身份 */
+  kind?: DraftBulletKind;
   blockIds: string[];
 }
 

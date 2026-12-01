@@ -4,6 +4,7 @@
  * 解析全部本地；草稿只在内存，成功时一次性创建一份新简历。
  */
 import { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, ArrowLeft, Check, FileUp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { heuristicStructurer, parseDateRangeText, type DraftEntry, type ImportDraft, type ImportIssue, type ImportParseResult } from '@fairlens/core';
 import { ConfirmDialog } from '../../app/ConfirmDialog.js';
@@ -323,19 +324,20 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
   const overSections = draft
     ? draft.sections.filter((s) => {
         const rule = getBuiltinTemplate('tpl-classic')?.manifest.sections.find((r) => r.type === s.type);
-        return !!rule && s.entries.length > rule.maxEntries;
+        const realEntries = s.entries.filter((e) => !e.plain).length;
+        return !!rule && realEntries > rule.maxEntries;
       })
     : [];
   const overText = overSections
     .map((s) => {
       const rule = getBuiltinTemplate('tpl-classic')?.manifest.sections.find((r) => r.type === s.type);
-      return `${s.title} ${s.entries.length} 条（建议 ${rule?.maxEntries ?? ''}）`;
+      return `${s.title} ${s.entries.filter((e) => !e.plain).length} 条（建议 ${rule?.maxEntries ?? ''}）`;
     })
     .join('；');
   const totals = draft
     ? {
         sections: draft.sections.length,
-        entries: draft.sections.reduce((n, s) => n + s.entries.length, 0),
+        entries: draft.sections.reduce((n, s) => n + s.entries.filter((e) => !e.plain).length, 0),
         bullets: draft.sections.reduce((n, s) => n + s.entries.reduce((m, e) => m + e.bullets.length, 0), 0),
       }
     : { sections: 0, entries: 0, bullets: 0 };
@@ -370,10 +372,26 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
           target.skills.push({ id: `skill-${nanoid()}`, name: '待整理', items: [block.text], blockIds: block.blockIds });
         }
       } else {
-        target.entries.push({
-          id: `entry-${nanoid()}`,
-          bullets: [{ id: `bullet-${nanoid()}`, text: block.text, blockIds: block.blockIds }],
-        });
+        const lastEntry = target.entries[target.entries.length - 1];
+        if (lastEntry && !lastEntry.plain) {
+          // 指派进已有条目：保持原文形态（段落仍是段落）
+          lastEntry.bullets.push({
+            id: `${block.kind === 'paragraph' ? 'para' : 'bullet'}-${nanoid()}`,
+            text: block.text,
+            ...(block.kind === 'paragraph' ? { kind: 'paragraph' as const } : {}),
+            blockIds: block.blockIds,
+          });
+        } else {
+          target.entries.push({
+            id: `entry-${nanoid()}`,
+            bullets: [{
+              id: `${block.kind === 'paragraph' ? 'para' : 'bullet'}-${nanoid()}`,
+              text: block.text,
+              ...(block.kind === 'paragraph' ? { kind: 'paragraph' as const } : {}),
+              blockIds: block.blockIds,
+            }],
+          });
+        }
       }
       d.inbox = d.inbox.filter((b) => b.id !== blockId);
       const ids = new Set(block.blockIds);
@@ -442,6 +460,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
     <div className="imp-issues">
       {issueRows.map((row) => (
         <div className="imp-issue-row" key={row.key}>
+          <span className="imp-issue-ico" aria-hidden="true"><AlertTriangle size={14} /></span>
           <div className="imp-issue-text">
             <b>{row.title}</b>
             {row.hint && <span>{row.hint}</span>}
@@ -463,7 +482,10 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
   return (
     <main className="imp-view">
       <header className="imp-head">
-        <button type="button" className="imp-back" onClick={requestClose} disabled={busy}>‹ {t('import.backLibrary')}</button>
+        <button type="button" className="imp-back" onClick={requestClose} disabled={busy}>
+          <ArrowLeft size={15} aria-hidden="true" />
+          {t('import.backLibrary')}
+        </button>
         <div className="imp-title">
           <h1>{t('import.title')}</h1>
           <p>{t('import.subtitle')}</p>
@@ -474,6 +496,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
         </ol>
       </header>
 
+      <div className={`imp-body${step === 'review' ? ' flush' : ''}`}>
       {step === 'source' ? (
         <section className="imp-source">
           <button
@@ -490,6 +513,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
               if (file) void parseFile(file);
             }}
           >
+            <span className="imp-drop-icon" aria-hidden="true"><FileUp size={18} /></span>
             <b>{t('import.dropTitle')}</b>
             <span>{t('import.dropHint')}</span>
             <span className="imp-formats"><i>.docx</i><i>.pdf</i><i>≤ 20MB</i></span>
@@ -508,13 +532,15 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
           <div className="imp-or">{t('import.orPaste')}</div>
           <div className="imp-paste">
             <label htmlFor="imp-paste-text">{t('import.pasteLabel')}</label>
-            <textarea
-              id="imp-paste-text"
-              disabled={busy}
-              value={paste}
-              placeholder={t('import.pastePlaceholder')}
-              onChange={(e) => { setPaste(e.target.value); setError(null); }}
-            />
+            <div className="imp-paste-grow">
+              <textarea
+                id="imp-paste-text"
+                disabled={busy}
+                value={paste}
+                placeholder={t('import.pastePlaceholder')}
+                onChange={(e) => { setPaste(e.target.value); setError(null); }}
+              />
+            </div>
             <div className="imp-paste-row">
               <span>{t('import.pasteHint')}</span>
               <button type="button" className="imp-btn primary" disabled={busy || !paste.trim()} onClick={parsePaste}>
@@ -529,7 +555,9 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
       ) : step === 'result' && draft ? (
         <section className={`imp-result ${cleanResult ? 'clean' : 'issues'}`}>
           <div className="imp-result-head">
-            <span className="imp-result-mark" aria-hidden="true">{cleanResult ? '✓' : '!'}</span>
+            <span className="imp-result-mark" aria-hidden="true">
+              {cleanResult ? <Check size={16} /> : <AlertTriangle size={16} />}
+            </span>
             <div>
               <h2>
                 {cleanResult
@@ -636,7 +664,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
               const CORE_LABELS = new Set(['姓名', '求职意向', '联系方式']);
               const visibleFields = s.type === 'basic' ? s.fields.filter((f) => !CORE_LABELS.has(f.label)) : s.fields;
               const rule = getBuiltinTemplate('tpl-classic')?.manifest.sections.find((r) => r.type === s.type);
-              const over = !!rule && s.entries.length > rule.maxEntries;
+              const over = !!rule && s.entries.filter((e) => !e.plain).length > rule.maxEntries;
               return (
                 <div className={`imp-card${collapsed.has(s.id) ? ' collapsed' : ''}`} id={`imp-sec-${s.id}`} key={s.id}>
                   <div className="imp-card-head">
@@ -651,7 +679,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
                         for (const raw of d.raw) if (raw.dest === previous) raw.dest = e.target.value;
                       })}
                     />
-                    {over && <span className="imp-over">{t('import.overLimit', { max: rule!.maxEntries, count: s.entries.length })}</span>}
+                    {over && <span className="imp-over">{t('import.overLimit', { max: rule!.maxEntries, count: s.entries.filter((e) => !e.plain).length })}</span>}
                     <span style={{ flex: 1 }} />
                     <button
                       type="button"
@@ -692,7 +720,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
                   ))}
                   {s.entries.map((entry) => (
                     <div className="imp-entry" key={entry.id}>
-                      <div className="imp-entry-head">
+                      {!entry.plain && <div className="imp-entry-head">
                         <input
                           placeholder={t('import.org')}
                           value={entry.org ?? ''}
@@ -725,17 +753,22 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
                             });
                           }}
                         />
-                      </div>
+                      </div>}
                       {entry.bullets.map((b) => (
-                        <textarea
-                          key={b.id}
-                          rows={2}
-                          value={b.text}
-                          onChange={(e) => update((d) => {
-                            const target = d.sections.find((x) => x.id === s.id)?.entries.find((x) => x.id === entry.id)?.bullets.find((x) => x.id === b.id);
-                            if (target) target.text = e.target.value;
-                          })}
-                        />
+                        <div className="imp-block" key={b.id}>
+                          <div className="imp-block-kap">
+                            {b.kind === 'paragraph' ? t('import.blockParagraph') : t('import.blockBullet')}
+                          </div>
+                          <textarea
+                            className={b.kind === 'paragraph' ? 'is-paragraph' : 'is-bullet'}
+                            rows={b.kind === 'paragraph' ? 3 : 2}
+                            value={b.text}
+                            onChange={(e) => update((d) => {
+                              const target = d.sections.find((x) => x.id === s.id)?.entries.find((x) => x.id === entry.id)?.bullets.find((x) => x.id === b.id);
+                              if (target) target.text = e.target.value;
+                            })}
+                          />
+                        </div>
                       ))}
                     </div>
                   ))}
@@ -762,26 +795,33 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
           </div>
         </section>
       ) : null}
+      </div>
 
       <footer className="imp-foot">
-        <span className="imp-note">{step === 'review' ? t('import.inboxNote') : t('import.localNote')}</span>
-        <span style={{ flex: 1 }} />
-        <button type="button" className="imp-btn" onClick={requestClose} disabled={busy}>{t('common.cancel')}</button>
-        {step === 'result' && !cleanResult && (
-          <>
-            <button type="button" className="imp-btn" onClick={() => void doImport()} disabled={busy || !!createdId}>
-              {busy ? t('import.parsing') : t('import.directImport')}
+        <span className="imp-note">
+          {step === 'review' ? t('import.inboxNote') : t('import.localNote')}
+        </span>
+        <span className="imp-spacer" />
+        <div className="imp-foot-actions">
+          {step !== 'source' && (
+            <button type="button" className="imp-btn ghost" onClick={requestClose} disabled={busy}>{t('common.cancel')}</button>
+          )}
+          {step === 'result' && !cleanResult && (
+            <>
+              <button type="button" className="imp-btn" onClick={() => void doImport()} disabled={busy || !!createdId}>
+                {busy ? t('import.parsing') : t('import.directImport')}
+              </button>
+              <button type="button" className="imp-btn primary" onClick={reviewIssues} disabled={busy}>
+                {t('import.reviewAction')}
+              </button>
+            </>
+          )}
+          {step === 'review' && (
+            <button type="button" className="imp-btn primary" onClick={() => void doImport()} disabled={busy || !!createdId}>
+              {busy ? t('import.parsing') : t('import.importAction')}
             </button>
-            <button type="button" className="imp-btn primary" onClick={reviewIssues} disabled={busy}>
-              {t('import.reviewAction')}
-            </button>
-          </>
-        )}
-        {step === 'review' && (
-          <button type="button" className="imp-btn primary" onClick={() => void doImport()} disabled={busy || !!createdId}>
-            {busy ? t('import.parsing') : t('import.importAction')}
-          </button>
-        )}
+          )}
+        </div>
       </footer>
 
       <Overlay open={rawOpen} onClose={() => { setRawOpen(false); setRawFocusPage(null); }} label={t('import.rawTitle')} overlayClassName="imp-raw-overlay" boxClassName="imp-raw-win">
@@ -824,7 +864,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
                 {b.source.kind === 'pdf' ? `${t('import.pageLabel', { page: b.source.page })} · ` : ''}
                 {t('import.indexLabel', { index: b.source.index })}
               </div>
-              <div>{b.text}</div>
+              <div>{b.rawText ?? b.text}</div>
               <div className="imp-raw-dest">→ {b.dest}</div>
             </div>
           ))}

@@ -20,6 +20,7 @@ import type {
   ImportRawBlock,
   ImportStructurer,
 } from './import.js';
+import { splitImportMarker } from './import-markers.js';
 
 const SECTION_ALIASES: Record<string, { type: string; title: string }> = {
   基本信息: { type: 'basic', title: '基本信息' },
@@ -33,7 +34,33 @@ const SECTION_ALIASES: Record<string, { type: string; title: string }> = {
   技能: { type: 'skill', title: '技能' },
   专业技能: { type: 'skill', title: '专业技能' },
   技能特长: { type: 'skill', title: '技能特长' },
+  个人简介: { type: 'summary', title: '个人简介' },
+  个人优势: { type: 'summary', title: '个人优势' },
+  自我介绍: { type: 'summary', title: '自我介绍' },
+  自我评价: { type: 'summary', title: '自我评价' },
+  荣誉奖项: { type: 'awards', title: '荣誉奖项' },
+  获奖经历: { type: 'awards', title: '获奖经历' },
+  证书: { type: 'certificates', title: '证书' },
+  资格证书: { type: 'certificates', title: '资格证书' },
+  语言能力: { type: 'languages', title: '语言能力' },
+  校园经历: { type: 'campus', title: '校园经历' },
+  培训经历: { type: 'training', title: '培训经历' },
+  作品集: { type: 'portfolio', title: '作品集' },
+  开源项目: { type: 'opensource', title: '开源项目' },
+  intro: { type: 'summary', title: '个人简介' },
+  summary: { type: 'summary', title: '个人简介' },
+  skills: { type: 'skill', title: '技能' },
+  experience: { type: 'experience', title: '工作经历' },
+  projects: { type: 'project', title: '项目经历' },
 };
+
+/** 去尾部英文/括号噪声：「专业技能 Skills」→「专业技能」 */
+function normalizeHeadingText(text: string): string {
+  return norm(text)
+    .replace(/\s*\([^)]*\)\s*$/g, '')
+    .replace(/\s+[A-Za-z][A-Za-z0-9 &/+._-]*$/g, '')
+    .trim();
+}
 
 const TITLE_LIKE = /^(个人简历|求职简历|简历|resume|cv)$/i;
 const CONTACT_LIKE = /(\d{2,}|@|电话|手机|邮箱|联系方式|微信|地址|现居|所在地)/;
@@ -73,7 +100,60 @@ function contactPartsOf(text: string): ContactPart[] {
   return out;
 }
 
+/** 一行联系方式的剩余文字（学校/英语/地址等），用于避免“只留手机/邮箱、其余丢失”。 */
+function contactResidueOf(text: string): string {
+  let value = norm(text)
+    .replace(EMAIL_SCAN, ' ')
+    .replace(/(电话|手机|邮箱|联系方式|微信|地址|现居|所在地)[：:]/g, ' ');
+  value = value.replace(/[+\d][\d\s()-]{5,}/g, (match) => {
+    const digits = match.replace(/\D/g, '');
+    return digits.length >= 7 ? ' ' : match;
+  });
+  return value
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s·,，、/|]+|[\s·,，、/|]+$/g, '')
+    .trim();
+}
+
 const norm = (text: string) => text.replace(/\s+/g, ' ').trim();
+const CJK_EDGE = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+
+/** 多行 PDF 段落合并：CJK 之间不插空格，其余保留一个空格 */
+function joinParagraphText(blocks: ImportBlock[]): string {
+  let out = '';
+  for (const block of blocks) {
+    const text = norm(block.text);
+    if (!text) continue;
+    if (!out) {
+      out = text;
+      continue;
+    }
+    const left = out.slice(-1);
+    const right = text.slice(0, 1);
+    out += CJK_EDGE.test(left) && CJK_EDGE.test(right) ? text : ` ${text}`;
+  }
+  return out;
+}
+
+function isPdfParagraph(block: ImportBlock): boolean {
+  return block.source.kind === 'pdf' && block.kind === 'paragraph' && !block.marker;
+}
+
+/** 同页、同 x、相近字号、行距≤1.9 倍行高 → 视为同一段落的续行 */
+function canMergeParagraph(prev: ImportBlock, next: ImportBlock): boolean {
+  if (!isPdfParagraph(prev) || !isPdfParagraph(next)) return false;
+  if (prev.source.page !== next.source.page) return false;
+  // 段落已结束（句末标点）不再并下一行；冒号/项目符号后的下一行也不算续行
+  if (/[。！？；：:!?;]$/.test(norm(prev.text))) return false;
+  const a = prev.layout;
+  const b = next.layout;
+  if (!a || !b) return false;
+  const size = Math.max(a.fontSize ?? 10, 1);
+  // 首行缩进/悬挂缩进可差 1–2 个汉字宽；同一段落仍视为同 x
+  if (Math.abs((a.x ?? 0) - (b.x ?? 0)) > 24) return false;
+  if (Math.abs((a.fontSize ?? size) - (b.fontSize ?? size)) > Math.max(2, size * 0.2)) return false;
+  return (b.gap ?? size * 2) <= size * 2.2;
+}
 const keyOf = (text: string) => {
   const m = norm(text).match(/^(.{1,10})[：:]\s*(.*)$/);
   return m ? { label: norm(m[1]!), value: norm(m[2]!) } : null;
@@ -127,18 +207,25 @@ function entryFromLine(text: string): DraftEntry | null {
   };
 }
 
+function sectionAliasFor(text: string): { type: string; title: string } | null {
+  return SECTION_ALIASES[text] ?? SECTION_ALIASES[normalizeHeadingText(text)] ?? null;
+}
+
 function sectionHeadingFor(block: ImportBlock, index: number, blocks: ImportBlock[]): { type: string; title: string } | null {
   const text = norm(block.text);
   if (!text) return null;
-  const alias = SECTION_ALIASES[text];
+  const alias = sectionAliasFor(text);
   if (alias) return alias;
   if (TITLE_LIKE.test(text)) return null;
-  if (block.kind === 'heading') return { type: 'custom', title: text };
-  // 粘贴文本没有样式：只把“后面紧跟要点或条目行”的短行当自定义分区标题，
-  // 避免把姓名/求职意向等页头行误判成分区。
-  if (block.kind !== 'bullet' && text.length <= 12 && !/[：:，。；]|的|了|是|在|有/.test(text) && !parseDateRangeText(text) && !/[·|｜]/.test(text)) {
+  if (block.kind === 'heading') return { type: 'custom', title: normalizeHeadingText(text) || text };
+
+  // PDF 没有标题语义：只认别名/样式；不用“短行+下一块”猜测，避免姓名/技能子标题
+  // 被误判为顶级分区。粘贴/纯文本仍保留轻量短行启发，但页头前 3 块不参与。
+  if (block.source.kind === 'pdf') return null;
+  if (index < 3) return null;
+  if (block.kind !== 'bullet' && text.length <= 20 && !/[：:，。；]|的|了|是|在|有/.test(text) && !parseDateRangeText(text) && !/[·|｜]/.test(text)) {
     const next = blocks[index + 1];
-    if (next && (next.kind === 'bullet' || entryFromLine(next.text))) return { type: 'custom', title: text };
+    if (next?.kind === 'bullet') return { type: 'custom', title: text };
   }
   return null;
 }
@@ -179,7 +266,12 @@ class Builder {
   }
 
   addInbox(block: ImportBlock, issue?: string): void {
-    this.inbox.push({ id: idOf('inbox', block), text: norm(block.text), blockIds: [block.id] });
+    this.inbox.push({
+      id: idOf('inbox', block),
+      text: norm(block.text),
+      kind: block.kind === 'paragraph' || block.kind === 'table-row' ? 'paragraph' : 'bullet',
+      blockIds: [block.id],
+    });
     this.setDest([block.id], '待整理内容');
     if (issue) {
       this.issues.push({
@@ -196,8 +288,20 @@ class Builder {
     this.setDest([block.id], section.title);
   }
 
-  addBullet(entry: DraftEntry, block: ImportBlock): void {
-    entry.bullets.push({ id: idOf('bullet', block), text: norm(block.text), depth: block.depth, blockIds: [block.id] });
+  addBullet(entry: DraftEntry, block: ImportBlock, kind?: 'bullet' | 'paragraph', blocks?: ImportBlock[]): void {
+    const ids = blocks?.map((b) => b.id) ?? [block.id];
+    entry.bullets.push({
+      id: idOf(block.kind === 'paragraph' ? 'para' : 'bullet', block),
+      text: joinParagraphText(blocks ?? [block]),
+      ...(block.depth ? { depth: block.depth } : {}),
+      ...(kind ? { kind } : {}),
+      blockIds: ids,
+    });
+  }
+
+  addParagraph(entry: DraftEntry, blocks: ImportBlock[]): void {
+    if (!blocks.length) return;
+    this.addBullet(entry, blocks[0]!, 'paragraph', blocks);
   }
 }
 
@@ -236,6 +340,14 @@ function parseSkills(builder: Builder, section: DraftSection, blocks: ImportBloc
   }
 }
 
+/** 技能区若为“子标题+要点/长句”而非键值组，降级为普通条目分区（纸面保留子标题/要点） */
+function skillNeedsEntryFallback(content: ImportBlock[]): boolean {
+  const hasKey = content.some((b) => b.kind !== 'bullet' && !!keyOf(b.text));
+  const hasSubheading = content.some((b) => b.kind === 'paragraph' && !b.marker && !keyOf(b.text) && !isDateOnly(b.text));
+  const hasBullets = content.some((b) => b.kind === 'bullet' || !!b.marker);
+  return hasBullets && (hasSubheading || !hasKey);
+}
+
 function splitItems(value: string): string[] {
   return value
     .split(/[、,，/]/)
@@ -243,28 +355,101 @@ function splitItems(value: string): string[] {
     .filter(Boolean);
 }
 
-function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlock[]): void {
+function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlock[], subheadingsAsParagraph = false): void {
   let current: DraftEntry | null = null;
-  for (const block of blocks) {
-    const text = norm(block.text);
-    if (!text) continue;
-    const kv = keyOf(text);
-    if (kv && section.type === 'basic') {
-      builder.addField(section, block, kv.label, kv.value);
-      continue;
+  let plainEntry: DraftEntry | null = null;
+  let pendingHeader: ImportBlock[] = [];
+
+  const ensurePlain = (block: ImportBlock): DraftEntry => {
+    if (plainEntry) return plainEntry;
+    plainEntry = { id: idOf('entry', block), plain: true, bullets: [] };
+    section.entries.push(plainEntry);
+    builder.setDest([block.id], section.title);
+    return plainEntry;
+  };
+
+  const flushPendingEntry = (date?: ImportBlock): void => {
+    if (!pendingHeader.length) {
+      if (date) builder.addInbox(date, '只有日期但找不到对应条目');
+      return;
     }
-    if (block.kind === 'bullet' || /^[•\-·◆]\s*/.test(text)) {
-      const content = text.replace(/^[•\-·◆]\s*/, '');
+    const first = pendingHeader[0]!;
+    const entry: DraftEntry = {
+      id: idOf('entry', first),
+      ...(norm(first.text) ? { org: norm(first.text) } : {}),
+      ...(pendingHeader.length > 1 ? { role: pendingHeader.slice(1).map((b) => norm(b.text)).join(' · ') } : {}),
+      bullets: [],
+    };
+    const d = date ? parseDateRangeText(date.text) : null;
+    if (d?.start) entry.start = d.start;
+    if (d?.end) entry.end = d.end;
+    if (d?.ongoing) entry.ongoing = true;
+    section.entries.push(entry);
+    current = entry;
+    builder.setDest(pendingHeader.map((b) => b.id), section.title);
+    if (date) builder.setDest([date.id], section.title);
+    pendingHeader = [];
+  };
+
+  const flushPendingParagraph = (): void => {
+    if (!pendingHeader.length) return;
+    const target = current ?? ensurePlain(pendingHeader[0]!);
+    builder.addParagraph(target, pendingHeader);
+    builder.setDest(pendingHeader.map((b) => b.id), section.title);
+    pendingHeader = [];
+  };
+
+  const addParagraph = (run: ImportBlock[]): void => {
+    const target = current ?? ensurePlain(run[0]!);
+    builder.addParagraph(target, run);
+    builder.setDest(run.map((b) => b.id), section.title);
+  };
+
+  const isShortHeader = (block: ImportBlock): boolean => {
+    if (block.kind !== 'paragraph') return false;
+    const text = norm(block.text);
+    return !!text
+      && text.length <= 30
+      && !keyOf(text)
+      && !isDateOnly(text)
+      && !parseDateRangeText(text)
+      && !/[：:，。；,;]/.test(text)
+      && !/[·|｜]/.test(text)
+      && block.kind === 'paragraph'
+      && !block.marker;
+  };
+
+  /** 公司/职位分行：当前行后面 1–2 块内出现日期或要点，才把它当条目头缓冲 */
+  const nextLooksLikeEntryContent = (index: number): boolean => {
+    const next = blocks[index + 1];
+    if (!next) return false;
+    if (next.kind === 'bullet' || isDateOnly(next.text)) return true;
+    const after = blocks[index + 2];
+    return isShortHeader(next) && !!after && (after.kind === 'bullet' || isDateOnly(after.text));
+  };
+
+  for (let i = 0; i < blocks.length; i += 1) {
+    const block = blocks[i]!;
+    const markerSplit = block.marker ? { text: block.text, marker: block.marker } : splitImportMarker(block.text);
+    const text = norm(markerSplit.text);
+    if (!text) continue;
+
+    if (block.kind === 'bullet' || markerSplit.marker) {
+      // 只有“短行 + 要点”而没有日期：按子标题/段落保留，不猜成条目头
+      // （「项目职责」「个人职责」等标签不应变成空条目）
+      if (pendingHeader.length) flushPendingParagraph();
       if (!current) {
-        current = { id: idOf('entry', block), bullets: [] };
-        section.entries.push(current);
+        current = ensurePlain(block);
       }
-      builder.addBullet(current, { ...block, text: content, kind: 'bullet' });
+      const contentBlock = { ...block, text, kind: 'bullet' as const, ...(markerSplit.marker ? { marker: markerSplit.marker } : {}) };
+      builder.addBullet(current, contentBlock);
       builder.setDest([block.id], section.title);
       continue;
     }
+
     if (isDateOnly(text)) {
-      if (current) {
+      if (pendingHeader.length) flushPendingEntry(block);
+      else if (current) {
         const d = parseDateRangeText(text);
         if (d?.start) current.start = d.start;
         if (d?.end) current.end = d.end;
@@ -275,6 +460,44 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
       }
       continue;
     }
+
+    if (block.kind === 'table-row') {
+      flushPendingParagraph();
+      addParagraph([block]);
+      continue;
+    }
+
+    // 条目「公司 + 职位」分两行：上一行已生成条目（org 有、role 空、尚无要点）时，
+    // 紧跟的短行是 role，而不是新条目
+    if (
+      !subheadingsAsParagraph
+      && isShortHeader(block)
+      && current
+      && !current.plain
+      && current.org
+      && !current.role
+      && current.bullets.length === 0
+      && nextLooksLikeEntryContent(i)
+    ) {
+      current.role = norm(text);
+      builder.setDest([block.id], section.title);
+      continue;
+    }
+
+    if (isShortHeader(block) && nextLooksLikeEntryContent(i)) {
+      pendingHeader.push(block);
+      continue;
+    }
+
+    // 标签行（项目背景：/技术栈：…）和无符号正文：先结束 pending 条目头，再落段落
+    if (pendingHeader.length) flushPendingParagraph();
+
+    const label = keyOf(text);
+    if (label) {
+      addParagraph([block]);
+      continue;
+    }
+
     const entry = entryFromLine(text);
     if (entry) {
       entry.id = idOf('entry', block);
@@ -283,13 +506,17 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
       builder.setDest([block.id], section.title);
       continue;
     }
-    if (current) {
-      builder.addBullet(current, block);
-      builder.setDest([block.id], section.title);
-    } else {
-      builder.addInbox(block, `「${section.title}」里无法确定条目归属的行`);
+
+    // 同页 PDF 段落续行合并；blockIds 保留逐行原文，raw 仍可逐行追溯
+    const run = [block];
+    while (i + 1 < blocks.length && canMergeParagraph(blocks[i]!, blocks[i + 1]!)) {
+      i += 1;
+      run.push(blocks[i]!);
     }
+    addParagraph(run);
   }
+
+  flushPendingParagraph();
 }
 
 export function structureHeuristic(blocks: ImportBlock[], ctx: ImportContext): ImportDraft {
@@ -299,6 +526,8 @@ export function structureHeuristic(blocks: ImportBlock[], ctx: ImportContext): I
 
   // 1) 分区
   let i = firstHeading < 0 ? blocks.length : firstHeading;
+  let lastHeading: { type: string; title: string } | null = null;
+  let lastHeadingPage: number | undefined;
   while (i < blocks.length && i >= 0) {
     const heading = sectionHeadingFor(blocks[i]!, i, blocks);
     if (!heading) {
@@ -311,23 +540,38 @@ export function structureHeuristic(blocks: ImportBlock[], ctx: ImportContext): I
       content.push(blocks[j]!);
       j += 1;
     }
-    const section: DraftSection = {
-      id: `section-${blocks[i]!.id}`,
-      type: heading.type,
-      title: heading.title,
-      fields: [],
-      entries: [],
-    };
+    // PDF 分页会重复分区标题（如每页「项目经历 Projects」）；同标题同类型视为续页，不新建分区
+    const continuation = !!lastHeading
+      && lastHeading.type === heading.type
+      && lastHeading.title === heading.title
+      && blocks[i]!.source.kind === 'pdf'
+      && lastHeadingPage !== blocks[i]!.source.page;
+    let section: DraftSection;
+    if (continuation) {
+      section = builder.sections[builder.sections.length - 1]!;
+    } else {
+      section = {
+        id: `section-${blocks[i]!.id}`,
+        type: heading.type,
+        title: heading.title,
+        fields: [],
+        entries: [],
+      };
+    }
     builder.setDest([blocks[i]!.id], heading.title);
     if (heading.type === 'basic') parseBasic(builder, section, content);
-    else if (heading.type === 'skill') parseSkills(builder, section, content);
+    else if (heading.type === 'skill' && !skillNeedsEntryFallback(content)) parseSkills(builder, section, content);
+    else if (heading.type === 'skill') { section.type = 'custom'; parseEntries(builder, section, content, true); }
     else parseEntries(builder, section, content);
-    builder.sections.push(section);
+    if (!continuation) builder.sections.push(section);
+    lastHeading = heading;
+    lastHeadingPage = blocks[i]!.source.page;
     i = j;
   }
 
   // 2) 页头/标题/姓名（显式「姓名」字段优先；空值也算显式）
-  const headerContacts = mergeProfile(builder, preamble);
+  const profileMerge = mergeProfile(builder, preamble);
+  const headerContacts = profileMerge.contacts;
 
   // 3) 基础字段兜底：确保 basic 分区与「姓名」字段存在
   let basic = builder.sections.find((s) => s.type === 'basic');
@@ -345,7 +589,7 @@ export function structureHeuristic(blocks: ImportBlock[], ctx: ImportContext): I
   const contactParts = [basicContact, ...headerContacts].filter((x): x is string => !!x).map(norm);
   const finalProfile: DraftProfile = {
     name: nameFieldValue,
-    ...(headlineValue ? { headline: headlineValue } : {}),
+    ...(headlineValue || profileMerge.headline ? { headline: headlineValue || profileMerge.headline } : {}),
     // 基本信息联系方式优先；页头兼容项（如邮箱）合并保留，真正冲突项已在 inbox
     ...(contactParts.length ? { contactLine: contactParts.join(' · ') } : {}),
   };
@@ -382,15 +626,20 @@ function preambleTitle(preamble: ImportBlock[], name: string): string {
  * 页头合并：先落显式 key:value 字段，再推断裸姓名/意向；联系方式按类型合并，
  * 同类型不同值才进待整理并标 duplicate-contact。返回已合并进 profile 的页头联系方式。
  */
-function mergeProfile(builder: Builder, preamble: ImportBlock[]): string[] {
-  if (!preamble.length) return [];
+interface ProfileMergeResult {
+  contacts: string[];
+  headline?: string;
+}
+
+function mergeProfile(builder: Builder, preamble: ImportBlock[]): ProfileMergeResult {
+  if (!preamble.length) return { contacts: [] };
   let basic = builder.sections.find((s) => s.type === 'basic');
   if (!basic) {
     basic = { id: 'section-basic', type: 'basic', title: '基本信息', fields: [], entries: [] };
     builder.sections.unshift(basic);
   }
   const lines = preamble.map((b) => ({ block: b, text: norm(b.text) })).filter((x) => x.text);
-  if (!lines.length) return [];
+  if (!lines.length) return { contacts: [] };
 
   const used = new Set<string>();
   const titleLine = lines.find((x) => TITLE_LIKE.test(x.text) && !CONTACT_LIKE.test(x.text));
@@ -444,6 +693,7 @@ function mergeProfile(builder: Builder, preamble: ImportBlock[]): string[] {
 
   // 3) 联系方式：同类型同值=已表示；不同类型（手机+邮箱）合并；同类型不同值=冲突进待整理
   const headerContacts: string[] = [];
+  let headerHeadline: string | undefined;
   const baseContact = basic.fields.find((f) => f.label === '联系方式');
   const seen = new Set<string>();
   if (baseContact && norm(baseContact.value)) {
@@ -469,6 +719,12 @@ function mergeProfile(builder: Builder, preamble: ImportBlock[]): string[] {
       seen.add(`${part.kind}:${part.key}`);
       headerContacts.push(part.display);
     }
+    // 同一行联系方式之外的文字（学校/英语/地址等）不能丢：优先进页头副标题，否则进附加信息
+    const residue = contactResidueOf(c.text);
+    if (residue) {
+      if (!headerHeadline && !basic.fields.some((f) => f.label === '求职意向')) headerHeadline = residue;
+      else builder.addField(basic, c.block, '附加信息', residue);
+    }
     builder.setDest([c.block.id], basic.title);
   }
 
@@ -479,7 +735,7 @@ function mergeProfile(builder: Builder, preamble: ImportBlock[]): string[] {
     if (kv) builder.addField(basic, x.block, kv.label, kv.value);
     else builder.addField(basic, x.block, '附加信息', x.text);
   }
-  return headerContacts;
+  return { contacts: headerContacts, ...(headerHeadline ? { headline: headerHeadline } : {}) };
 }
 
 export const heuristicStructurer: ImportStructurer = {

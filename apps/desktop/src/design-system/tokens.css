@@ -21,6 +21,8 @@
   --ade-pen-red: #c4372b;
   --ade-pen-green: #2e6e4e;
   --ade-ok: #2e6e4e;
+  --ade-warn: #7a5e0e;
+  --ade-warn-ink: #6b520c;
   --ade-hover: #eceae4;
 }
 
@@ -36,5 +38,7 @@
   --ade-pen-red: #d96a5f;
   --ade-pen-green: #7fb89a;
   --ade-ok: #7fb89a;
+  --ade-warn: #d6a831;
+  --ade-warn-ink: #e3c06a;
   --ade-hover: #33343a;
 }

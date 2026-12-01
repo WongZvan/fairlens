@@ -22,7 +22,8 @@ export interface OutlineSection {
 
 export function buildOutlineTree(doc: ResumeDoc): OutlineSection[] {
   return doc.sections.map((section) => {
-    const entries = section.entries;
+    // #132 纯段落条目不是可排序的「条目」：不进大纲，避免出现一堆「未命名条目」
+    const entries = section.entries.filter((entry) => entry.plain !== true);
     const fields = section.basicFields ?? [];
     const skills = section.skills ?? [];
     return {

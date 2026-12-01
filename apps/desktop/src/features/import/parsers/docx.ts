@@ -4,8 +4,7 @@
  */
 import * as mammoth from 'mammoth';
 import type { ImportBlock, ImportIssue, ImportParseResult } from '@fairlens/core';
-
-const BULLET_AT_START = /^[•\-·◆▪]\s*/;
+import { splitImportMarker } from '@fairlens/core';
 
 function textOf(el: Element): string {
   return (el.textContent ?? '').replace(/\s+/g, ' ').trim();
@@ -27,14 +26,17 @@ export function blocksFromHtml(html: string): ImportParseResult {
   const images = doc.body.querySelectorAll('img').length;
 
   const push = (text: string, kind: ImportBlock['kind'], depth?: 0 | 1 | 2) => {
-    const value = text.replace(BULLET_AT_START, '').trim();
-    if (!value) return;
+    const raw = text.trim();
+    if (!raw) return;
+    const split = splitImportMarker(raw);
     order += 1;
     blocks.push({
       id: `docx-${order}`,
-      text: value,
+      text: split.text,
       kind,
       ...(depth && depth > 0 ? { depth } : {}),
+      ...(split.marker ? { marker: split.marker } : {}),
+      rawText: raw,
       source: { kind: 'docx', index: order },
     });
   };
@@ -63,7 +65,8 @@ export function blocksFromHtml(html: string): ImportParseResult {
         continue;
       }
       if (tag === 'ul' || tag === 'ol') {
-        walkList(child, Math.min(2, depth + 1) as 0 | 1 | 2);
+        // 顶层列表 depth=0（与粘贴/PDF 一致）；子列表再 +1
+        walkList(child, depth);
         continue;
       }
       if (tag === 'table') {

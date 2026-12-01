@@ -15,6 +15,7 @@ const text = (value?: string) => (value ?? '').trim();
 function entryOf(draft: DraftEntry, newId: () => string): Entry {
   return {
     id: newId(),
+    ...(draft.plain ? { plain: true as const } : {}),
     ...(text(draft.org) ? { org: text(draft.org) } : {}),
     ...(text(draft.role) ? { role: text(draft.role) } : {}),
     ...(text(draft.start) ? { start: text(draft.start) } : {}),
@@ -26,6 +27,7 @@ function entryOf(draft: DraftEntry, newId: () => string): Entry {
         id: newId(),
         runs: [{ text: text(b.text) }],
         ...(b.depth && b.depth > 0 ? { depth: b.depth } : {}),
+        ...(b.kind === 'paragraph' ? { kind: 'paragraph' as const } : {}),
       })),
   };
 }
@@ -66,7 +68,11 @@ export function toResumeDoc(draft: ImportDraft, opts: ConvertOptions): ResumeDoc
           id: opts.newId(),
           // 待整理块没有机构/职位；给一个真实标签，避免纸面印出「机构名称」占位
           org: '待整理',
-          bullets: [{ id: opts.newId(), runs: [{ text: text(b.text) }] }],
+          bullets: [{
+            id: opts.newId(),
+            runs: [{ text: text(b.text) }],
+            ...(b.kind === 'paragraph' ? { kind: 'paragraph' as const } : {}),
+          }],
         })),
     });
   }
