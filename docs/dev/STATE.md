@@ -32,7 +32,7 @@
 |---|---|
 | 代码基线 | 分支基线=`3bcaf40` + m1.7 实现/P1/P2（HEAD 以 `git log -1` 为准，已推送）；m1.8 终态=`9174ce2`（dev=`ef0a191`） |
 | 当前分支 | `feat/m1.7-import`（HEAD 以 `git log -1` 为准；m1.7 修复已推送；dev=`ef0a191`） |
-| 测试基线 | **422 全绿**（56 文件）；coverage 达标（聚合 96.22 行）；lint / typecheck / contract 零漂移 / build / cargo check / E2E **36 条**全过 |
+| 测试基线 | **424 全绿**（56 文件）；coverage 达标（聚合 96.41 行）；lint / typecheck / contract 零漂移 / build / cargo check / E2E **41 条**全过 |
 | CI 门禁 | 六 job：`lint` / `typecheck` / `test` / `coverage` / `contract-zero-drift` / `e2e`（全部 actions 已固定 SHA）；**2026-11-21 首绿**（run 44884436909 @ dd23b59） |
 | 唯一事实源 | `docs/01-技术开发文档.md`（附录 E 总账 **131 条**）+ `packages/shared/src/`（zod 契约）。**引用字段名前去读源** |
 | 下一步 | **① 提交并推送本轮修复 → codex 复核 §15（12 PASS/1 部分；15.11 OS 拖入（15.6 PDF 已验证；Word=M5 不计入））** → ② 复核通过后才开 m1.9 单页翻页（§16）→ ③ **M1 收口证据**：§1–§13.10 真窗/持久化 |
@@ -356,3 +356,12 @@
   - **PDF 低置信**：行内空白带 ≥40pt + 右侧中文、多标签行、右侧独立行三条规则；真实 5 页 PDF 不再误报，双栏/错位双栏/长表格/短表格均提示。
   - **真实 PDF 兼容**：源文件 hash 前后一致；姓名/联系方式/学校英语保留；个人简介 1 段 214 字；工作经历 1 条 org/role/date；项目经历 5 条且跨页标题合并；专业技能 11 条要点；画布 75 段落/63 要点。
   - **验证**：422 测试/56 文件、E2E 36、lint/typecheck/contract/build/cargo 全绿；真窗 1280/960、亮/暗截图入 `acceptance/evidence/2026-12-01-m17-refine/`；dev 库还原 5 份。
+- 2026-12-01 m1.7 第五轮（codex 7.5/10 三条 P1 + 一条 P2）：
+  - **两份工作合并**：段落续行合并前先识别结构——遇下一条目头/日期/条目行即停；真窗 `17-2-two-jobs.png` 两份工作各自 org/role/date，成果不串。
+  - **获奖年份消失**：纯段落条目（plain）遇到日期行改为可见段落（不再写隐藏条目头）；检查页/画布/导出 PDF 都含 `2024`（`17-4-award-year.png`、`17-5-award-canvas.png`、`17-6-award.pdf`）。
+  - **英文双栏漏报**：右侧文字不再限定中文；行内空白带、多标签行、右侧独立行三条规则覆盖英文双栏；真窗 `17-3-two-column-en.png` 提示，真实 5 页单栏 PDF 仍 0 误报。
+  - **计数同口径**：新增 `lib/entry-count.ts`，导入/复制/导出统一 `countResumeEntries`（plain 段落不计入）；8 条 + 引言不再报 9/8。
+  - **对比度**：新增 `--ade-accent-solid`（暗 #4a6296），主按钮白字对比度 E2E 实测 ≥4.5；占位文字去 opacity。
+  - **测试稳定性**：Playwright workers 8→4（CI 2），避免 dev server 争抢导致激活页超时。
+  - **验证**：424 测试/56 文件、E2E 41、coverage 96.41、lint/typecheck/contract/build/cargo 全绿；dev 库还原 5 份。
+  - **仍未完成**：Windows 文件拖入实测（UIA COM 未注册、OLE 拖源脚本 AccessViolation，不冒充 PASS）。
