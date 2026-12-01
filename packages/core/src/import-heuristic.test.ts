@@ -243,3 +243,115 @@ describe('ImportStructurer 接口留槽', () => {
     expect(draft.sections.some((s) => s.title === '教育经历')).toBe(true);
   });
 });
+
+describe('启发式结构器：原文件内容结构（#132）', () => {
+  const pdf = (id: string, text: string, over: Partial<ImportBlock> = {}): ImportBlock => ({
+    id,
+    text,
+    kind: 'paragraph',
+    source: { kind: 'pdf', page: over.source?.page ?? 1, index: Number(id.replace(/\D/g, '')) || 1 },
+    rawText: over.marker ? `${over.marker} ${text}` : text,
+    ...over,
+  });
+
+  it('标题去尾部英文归一：个人简介 Intro / 专业技能 Skills / 工作经历 Experience', () => {
+    const blocks = [
+      pdf('b1', '张三'),
+      pdf('b2', '个人简介 Intro'),
+      pdf('b3', '一段介绍正文。'),
+      pdf('b4', '专业技能 Skills'),
+      pdf('b5', '语言：TypeScript'),
+      pdf('b6', '工作经历 Experience'),
+      pdf('b7', '某某公司 · 前端开发'),
+      pdf('b8', '2024.01 – 2024.12'),
+      pdf('b9', '负责端到端交付', { kind: 'bullet', marker: '•' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    expect(draft.sections.map((s) => s.title).filter((t) => t !== '基本信息')).toEqual(['个人简介', '专业技能', '工作经历']);
+    const summary = draft.sections.find((x) => x.title === '个人简介')!;
+    expect(summary.entries[0]?.plain).toBe(true);
+    expect(summary.entries[0]?.bullets[0]).toMatchObject({ kind: 'paragraph', text: '一段介绍正文。' });
+  });
+
+  it('公司/职位/日期分三行：缓冲成一个条目（不把公司/职位丢进待整理）', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'XXXX科技有限公司'),
+      pdf('b3', '人工智能应用开发工程师'),
+      pdf('b4', '2024-10 – 2026-09'),
+      pdf('b5', '交付大模型项目', { kind: 'bullet', marker: '•' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(1);
+    expect(exp.entries[0]).toMatchObject({
+      org: 'XXXX科技有限公司',
+      role: '人工智能应用开发工程师',
+      start: '2024-10',
+      end: '2026-09',
+    });
+    expect(exp.entries[0]!.bullets[0]!.text).toBe('交付大模型项目');
+    expect(draft.inbox).toHaveLength(0);
+  });
+
+  it('PDF 页头混合行：手机/邮箱之外的学校/英语保留在页头副标题或附加信息', () => {
+    const blocks = [
+      pdf('b1', '张三'),
+      pdf('b2', 'ABCDEFG@icloud.com'),
+      pdf('b3', '15600002991 英语 CET-6 516 西南大学 · 211院校 · 人工智能专业 3/121'),
+      pdf('b4', '个人简介'),
+      pdf('b5', '正文。'),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const allText = JSON.stringify(draft);
+    expect(draft.profile.contactLine).toContain('15600002991');
+    expect(allText).toContain('西南大学');
+    expect(allText).toContain('英语 CET-6');
+  });
+
+  it('跨页重复同标题按续页合并，不生成多个「项目经历」', () => {
+    const blocks = [
+      pdf('b1', '项目经历', { source: { kind: 'pdf', page: 1, index: 1 } }),
+      pdf('b2', '项目 A · 前端', { source: { kind: 'pdf', page: 1, index: 2 } }),
+      pdf('b3', '2024.01 – 2024.06', { source: { kind: 'pdf', page: 1, index: 3 } }),
+      pdf('b4', '成果 A', { kind: 'bullet', marker: '•', source: { kind: 'pdf', page: 1, index: 4 } }),
+      pdf('b5', '项目经历', { source: { kind: 'pdf', page: 2, index: 1 } }),
+      pdf('b6', '项目 B · 后端', { source: { kind: 'pdf', page: 2, index: 2 } }),
+      pdf('b7', '2024.07 – 2024.12', { source: { kind: 'pdf', page: 2, index: 3 } }),
+      pdf('b8', '成果 B', { kind: 'bullet', marker: '•', source: { kind: 'pdf', page: 2, index: 4 } }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const projects = draft.sections.filter((s) => s.title === '项目经历');
+    expect(projects).toHaveLength(1);
+    expect(projects[0]!.entries).toHaveLength(2);
+  });
+
+  it('PDF 段落按同 x/字号/行距合并为一条段落，blockIds 保留逐行原文', () => {
+    const blocks = [
+      pdf('b1', '个人简介'),
+      pdf('b2', '第一行介绍，', { layout: { fontSize: 11, x: 50, y: 700, gap: 0 } }),
+      pdf('b3', '第二行继续。', { layout: { fontSize: 11, x: 50, y: 686, gap: 14 } }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const plain = draft.sections.find((x) => x.title === '个人简介')!.entries[0]!;
+    const paragraph = plain.bullets.find((b) => b.kind === 'paragraph')!;
+    expect(paragraph.text).toBe('第一行介绍，第二行继续。');
+    expect(paragraph.blockIds).toEqual(['b2', 'b3']);
+  });
+
+  it('专业技能为「子标题+要点」时降级为普通分区，保留子标题与长要点', () => {
+    const blocks = [
+      pdf('b1', '专业技能'),
+      pdf('b2', 'Agent 与编排'),
+      pdf('b3', '能独立实现 ReAct、Plan-and-Execute 等范式', { kind: 'bullet', marker: '•' }),
+      pdf('b4', '按角色拆分多智能体协作', { kind: 'bullet', marker: '•' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const skill = draft.sections.find((x) => x.title === '专业技能')!;
+    expect(skill.title).toBe('专业技能');
+    expect(skill.type).toBe('custom');
+    expect(skill.entries[0]).toMatchObject({ plain: true });
+    expect(skill.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text.includes('Agent 与编排'))).toBe(true);
+    expect(skill.entries[0]!.bullets.filter((b) => b.kind !== 'paragraph')).toHaveLength(2);
+  });
+});

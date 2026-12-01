@@ -23,18 +23,30 @@ describe('草稿 → ResumeDoc', () => {
     expect(ResumeDoc.safeParse(doc).success).toBe(true);
   });
 
-  it('未归类内容成为真实「待整理内容」分区', () => {
+  it('段落正文保持段落（kind=paragraph），不静默变成要点', () => {
     const draft = structureHeuristic([
       block('b1', '张三'), block('b2', '教育经历'), block('b6', '无法归类的一段'),
       block('b3', '华中科技大学 · 软件工程 · 本科'), block('b4', '2022.09 – 2026.06'),
       block('b5', '• GPA 3.6/4.0'),
     ], { sourcePages: 1, extractedPages: 1, noTextPages: [] });
-    expect(draft.inbox.some((b) => b.text.includes('无法归类'))).toBe(true);
+    const doc = toResumeDoc(draft, { newId });
+    const edu = doc.sections.find((s) => s.type === 'education')!;
+    const para = edu.entries.flatMap((e) => e.bullets).find((b) => b.kind === 'paragraph');
+    expect(para?.runs[0]?.text).toContain('无法归类');
+    expect(edu.entries.some((e) => e.bullets.some((b) => b.kind === undefined))).toBe(true);
+    expect(ResumeDoc.safeParse(doc).success).toBe(true);
+  });
+
+  it('未归类内容成为真实「待整理内容」分区（段落保持段落）', () => {
+    const draft = structureHeuristic([
+      block('b1', '张三'), block('b2', '教育经历'), block('b6', '无法归类的一段'),
+    ], { sourcePages: 1, extractedPages: 1, noTextPages: [] });
+    draft.inbox.push({ id: 'inbox-x', text: '孤立段落', kind: 'paragraph', blockIds: ['b9'] });
     const doc = toResumeDoc(draft, { newId });
     const inbox = doc.sections.find((s) => s.type === 'inbox');
     expect(inbox?.title).toBe('待整理内容');
     expect(inbox?.entries.every((e) => e.org === '待整理')).toBe(true);
-    expect(inbox?.entries.some((e) => e.bullets.some((b) => b.runs.some((r) => r.text.includes('无法归类'))))).toBe(true);
+    expect(inbox?.entries.some((e) => e.bullets.some((b) => b.kind === 'paragraph' && b.runs[0]?.text === '孤立段落'))).toBe(true);
     expect(ResumeDoc.safeParse(doc).success).toBe(true);
   });
 

@@ -313,3 +313,26 @@ describe('ResumeDoc ↔ ProseMirror 往返（#117 预览纸面结构）', () => 
     expect(back.sections.every((s) => ['basic', 'education', 'experience', 'project', 'skill'].includes(s.type))).toBe(true);
   });
 });
+
+describe('#132 段落/纯段落条目往返', () => {
+  it('Bullet.kind=paragraph 与 Entry.plain 经 PM 往返保留', () => {
+    const doc = sampleDoc();
+    const entry = doc.sections.find((s) => s.type === 'experience')!.entries[0]!;
+    entry.plain = true;
+    entry.bullets[0]!.kind = 'paragraph';
+    const back = pmToResumeDoc(resumeDocToPm(doc), { templateId: doc.templateId });
+    const backEntry = back.sections.find((s) => s.type === 'experience')!.entries[0]!;
+    expect(backEntry.plain).toBe(true);
+    expect(backEntry.bullets[0]!.kind).toBe('paragraph');
+    expect(backEntry.bullets.every((b, i) => i === 0 || b.kind === undefined)).toBe(true);
+    expect(ResumeDoc.safeParse(back).success).toBe(true);
+  });
+
+  it('缺省字段不落库：普通文档往返字节语义不变', () => {
+    const doc = sampleDoc();
+    const back = pmToResumeDoc(resumeDocToPm(doc), { templateId: doc.templateId });
+    const entry = back.sections.find((s) => s.type === 'experience')!.entries[0]!;
+    expect('plain' in entry).toBe(false);
+    expect('kind' in entry.bullets[0]!).toBe(false);
+  });
+});

@@ -99,7 +99,7 @@ test('无文本 PDF：明确报错且不创建记录', async ({ page }) => {
   await page.locator('input[type=file]').setInputFiles(fixture('no-text.pdf'));
   await expect(page.locator('.imp-error')).toContainText('没有提取到可用文字');
   await expect(page.getByRole('button', { name: '导入并打开' })).toHaveCount(0);
-  await page.getByRole('button', { name: '取消' }).click();
+  await page.getByRole('button', { name: '返回简历库' }).click();
   await expect(page.locator('.lib-card')).toHaveCount(before);
 });
 
@@ -113,7 +113,7 @@ test('损坏/超 20MB PDF：明确报错且不创建记录', async ({ page }) =>
     buffer: Buffer.from('this is not a pdf'),
   });
   await expect(page.locator('.imp-error')).toContainText('解析失败');
-  await page.getByRole('button', { name: '取消' }).click();
+  await page.getByRole('button', { name: '返回简历库' }).click();
   await expect(page.locator('.lib-card')).toHaveCount(before);
 
   await page.locator('.lib-import').click();
@@ -123,7 +123,7 @@ test('损坏/超 20MB PDF：明确报错且不创建记录', async ({ page }) =>
     buffer: Buffer.alloc(20 * 1024 * 1024 + 1),
   });
   await expect(page.locator('.imp-error')).toContainText('文件超过 20MB');
-  await page.getByRole('button', { name: '取消' }).click();
+  await page.getByRole('button', { name: '返回简历库' }).click();
   await expect(page.locator('.lib-card')).toHaveCount(before);
 });
 
@@ -303,7 +303,7 @@ test('大段粘贴：插入前选择；导入为新简历预填且当前文档�
   await page.getByRole('button', { name: '导入为新简历' }).click();
   await expect(page.getByRole('heading', { name: '导入简历' })).toBeVisible();
   await expect(page.locator('#imp-paste-text')).toHaveValue(token.trim());
-  await page.getByRole('button', { name: '取消' }).click();
+  await page.getByRole('button', { name: '返回简历库' }).click();
   await page.getByRole('button', { name: '放弃并返回库' }).click();
   await expect(page.getByRole('button', { name: '打开 示例简历' })).toBeVisible();
   await page.getByRole('button', { name: '打开 示例简历' }).click();
@@ -427,14 +427,16 @@ test('待整理内容可指派到分区，原文去向同步', async ({ page }) 
   await enterLibrary(page);
   await page.locator('.lib-import').click();
   await page.fill('#imp-paste-text', `张三
+基本信息
+姓名：张三
+一段无法归类的说明
 教育经历
-无法归类：一段说明
 华中科技大学 · 软件工程 · 本科
 2022.09 – 2026.06
 • GPA 3.6/4.0`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
   await page.getByRole('button', { name: '先检查内容' }).click();
-  await expect(page.locator('.imp-inbox')).toContainText('无法归类：一段说明');
+  await expect(page.locator('.imp-inbox')).toContainText('一段无法归类的说明');
   await page.locator('.imp-inbox select').selectOption({ label: '教育经历' });
   await expect(page.locator('.imp-inbox')).toHaveCount(0);
   await expect(page.locator('.imp-issue-chip')).toHaveCount(0);
@@ -443,9 +445,9 @@ test('待整理内容可指派到分区，原文去向同步', async ({ page }) 
   const values = await page.locator('.imp-entry textarea').evaluateAll((els) =>
     els.map((e) => (e as HTMLTextAreaElement).value),
   );
-  expect(values.some((v) => v.includes('无法归类：一段说明'))).toBe(true);
+  expect(values.some((v) => v.includes('一段无法归类的说明'))).toBe(true);
   await page.getByRole('button', { name: '查看提取原文' }).click();
-  await expect(page.locator('.imp-raw-row').filter({ hasText: '无法归类：一段说明' })).toContainText('教育经历');
+  await expect(page.locator('.imp-raw-row').filter({ hasText: '一段无法归类的说明' })).toContainText('教育经历');
 });
 
 test('大段粘贴：选择贴到当前简历后正常插入', async ({ page }) => {
@@ -502,4 +504,61 @@ test('导出前守关：待整理内容存在时先确认，取消不导出', as
   await page.getByRole('menuitem', { name: '另存为归档…' }).click();
   await expect(page.locator('.guard-box')).toHaveCount(0);
   await expect(page.locator('.toast', { hasText: '归档导出需在桌面版使用' })).toBeVisible();
+});
+
+test('原文件内容结构：段落/要点/条目头/跨页标题/技能子标题', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.locator('input[type=file]').setInputFiles(fixture('structure-sample.pdf'));
+  await expect(page.locator('.imp-result')).toBeVisible();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+
+  const titles = await page.locator('.imp-section-title').evaluateAll((els) =>
+    els.map((e) => (e as HTMLInputElement).value),
+  );
+  expect(titles).toEqual(expect.arrayContaining(['个人简介', '工作经历', '项目经历', '专业技能']));
+  expect(titles.filter((t) => t === '项目经历')).toHaveLength(1);
+
+  const summaryCard = page.locator('#imp-sec-section-pdf-1-3');
+  await expect(summaryCard.locator('.imp-block-kap').first()).toHaveText('段落');
+  await expect(summaryCard.locator('textarea.is-paragraph').first()).toHaveValue(/大模型应用开发经验/);
+
+  const work = page.locator('#imp-sec-section-pdf-1-6');
+  const head = work.locator('.imp-entry-head').first();
+  await expect(head.locator('input').nth(0)).toHaveValue('XXXX科技有限公司');
+  await expect(head.locator('input').nth(1)).toHaveValue('人工智能应用开发工程师');
+  await expect(head.locator('input').nth(2)).toHaveValue('2024-10 – 2026-09');
+
+  const cardByTitle = async (title: string) =>
+    page.locator(`#${await page.evaluate((t) => {
+      const input = [...document.querySelectorAll<HTMLInputElement>('input.imp-section-title')]
+        .find((el) => el.value === t);
+      return input?.closest('.imp-card')?.id ?? '';
+    }, title)}`);
+
+  const projects = await cardByTitle('项目经历');
+  await expect(projects.locator('.imp-entry')).toHaveCount(2);
+
+  const skill = await cardByTitle('专业技能');
+  await expect(skill.locator('.imp-block-kap').first()).toHaveText('段落');
+  await expect(skill.locator('textarea.is-bullet')).toHaveCount(2);
+
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(canvas).toContainText('XXXX科技有限公司');
+  await expect(canvas).toContainText('大模型应用开发经验');
+  expect(await canvas.locator('li[data-kind="paragraph"]').count()).toBeGreaterThan(0);
+  expect(await canvas.locator('.fl-entry-head.is-plain').first().evaluate((el) => getComputedStyle(el).display)).toBe('none');
+});
+
+test('导入页布局：粘贴框默认撑满、底栏贴底且说明常显', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  const grow = await page.locator('.imp-paste-grow').boundingBox();
+  expect(grow?.height ?? 0).toBeGreaterThan(120);
+  const foot = await page.locator('.imp-foot').boundingBox();
+  const viewport = page.viewportSize()!;
+  expect((foot?.y ?? 0) + (foot?.height ?? 0)).toBeGreaterThan(viewport.height - 45);
+  expect((foot?.y ?? 0) - ((grow?.y ?? 0) + (grow?.height ?? 0))).toBeLessThan(110);
+  await expect(page.locator('.imp-note')).toContainText('解析在本机完成');
 });
