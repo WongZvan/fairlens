@@ -355,3 +355,52 @@ describe('启发式结构器：原文件内容结构（#132）', () => {
     expect(skill.entries[0]!.bullets.filter((b) => b.kind !== 'paragraph')).toHaveLength(2);
   });
 });
+
+describe('启发式结构器：#132 复核回归', () => {
+  const pdf = (id: string, text: string, over: Partial<ImportBlock> = {}): ImportBlock => ({
+    id,
+    text,
+    kind: 'paragraph',
+    source: { kind: 'pdf', page: 1, index: 1 },
+    layout: { fontSize: 10, x: 50, y: 800 - Number(id.replace(/\D/g, '')) * 16, gap: 16 },
+    ...over,
+  });
+
+  it('两份工作同字号同距：正文续行不能吞掉第二份工作的条目头', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', '甲公司'),
+      pdf('b3', '前端开发工程师'),
+      pdf('b4', '2024-01 – 2024-06'),
+      pdf('b5', '负责甲项目交付与维护'),
+      pdf('b6', '乙科技有限公司'),
+      pdf('b7', '后端开发工程师'),
+      pdf('b8', '2024-07 – 2024-12'),
+      pdf('b9', '负责乙项目架构与上线'),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(2);
+    expect(exp.entries.map((e) => [e.org, e.role, e.start, e.end])).toEqual([
+      ['甲公司', '前端开发工程师', '2024-01', '2024-06'],
+      ['乙科技有限公司', '后端开发工程师', '2024-07', '2024-12'],
+    ]);
+    const texts = exp.entries.map((e) => e.bullets.map((b) => b.text));
+    expect(texts[0]!.some((t) => t.includes('甲项目'))).toBe(true);
+    expect(texts[0]!.some((t) => t.includes('乙项目'))).toBe(false);
+    expect(texts[1]!.some((t) => t.includes('乙项目'))).toBe(true);
+  });
+
+  it('获奖年份：纯段落条目的日期必须作为可见正文，不能进隐藏条目头', () => {
+    const blocks = [
+      { id: 'p1', text: '获奖经历', kind: 'paragraph', source: { kind: 'paste', index: 1 } },
+      { id: 'p2', text: '年度杰出员工', kind: 'bullet', marker: '•', source: { kind: 'paste', index: 2 } },
+      { id: 'p3', text: '2024', kind: 'paragraph', source: { kind: 'paste', index: 3 } },
+    ] as ImportBlock[];
+    const draft = structureHeuristic(blocks, ctx());
+    const awards = draft.sections.find((s) => s.title === '获奖经历')!;
+    expect(awards.entries[0]!.plain).toBe(true);
+    expect(awards.entries[0]!.start).toBeUndefined();
+    expect(awards.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text === '2024')).toBe(true);
+  });
+});

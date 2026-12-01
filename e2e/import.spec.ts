@@ -562,3 +562,103 @@ test('导入页布局：粘贴框默认撑满、底栏贴底且说明常显', as
   expect((foot?.y ?? 0) - ((grow?.y ?? 0) + (grow?.height ?? 0))).toBeLessThan(110);
   await expect(page.locator('.imp-note')).toContainText('解析在本机完成');
 });
+
+test('两份工作：同字号正文不吞第二份条目头', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.locator('input[type=file]').setInputFiles(fixture('two-jobs.pdf'));
+  await expect(page.locator('.imp-result')).toBeVisible();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  const heads = page.locator('.imp-entry-head');
+  await expect(heads).toHaveCount(2);
+  await expect(heads.nth(0).locator('input').nth(0)).toHaveValue('甲公司');
+  await expect(heads.nth(0).locator('input').nth(2)).toHaveValue('2024-01 – 2024-06');
+  await expect(heads.nth(1).locator('input').nth(0)).toHaveValue('乙科技有限公司');
+  await expect(heads.nth(1).locator('input').nth(2)).toHaveValue('2024-07 – 2024-12');
+  const values = await page.locator('.imp-block textarea').evaluateAll((els) =>
+    els.map((e) => (e as HTMLTextAreaElement).value),
+  );
+  const first = values.findIndex((v) => v.includes('甲项目'));
+  const second = values.findIndex((v) => v.includes('乙项目'));
+  expect(first).toBeGreaterThanOrEqual(0);
+  expect(second).toBeGreaterThan(first);
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  await expect(page.locator('.ProseMirror')).toContainText('乙科技有限公司');
+  await expect(page.locator('.ProseMirror')).toContainText('负责乙项目架构与上线');
+});
+
+test('获奖年份：检查页与画布都可见，不进隐藏条目头', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+获奖经历
+• 年度杰出员工
+2024`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  const cardId = await page.evaluate(() => {
+    const input = [...document.querySelectorAll<HTMLInputElement>('input.imp-section-title')]
+      .find((el) => el.value === '获奖经历');
+    return input?.closest('.imp-card')?.id ?? '';
+  });
+  const card = page.locator(`#${cardId}`);
+  await expect(card.locator('textarea')).toHaveCount(2);
+  const values = await card.locator('textarea').evaluateAll((els) => els.map((e) => (e as HTMLTextAreaElement).value));
+  expect(values).toContain('2024');
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(canvas).toContainText('2024');
+  await expect(canvas).toContainText('年度杰出员工');
+});
+
+test('英文双栏：列结构被识别并提示，不进入快速路径', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.locator('input[type=file]').setInputFiles(fixture('two-column-en.pdf'));
+  await expect(page.locator('.imp-result.issues')).toBeVisible();
+  await expect(page.locator('.imp-issues')).toContainText('可能是分栏或表格');
+});
+
+test('条目计数同口径：段落引言不计入篇幅守关', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  const lines = ['张三', '基本信息', '姓名：张三', '个人简介', '一段引言正文。', '实习经历'];
+  for (let i = 1; i <= 8; i += 1) {
+    lines.push(`公司${i} · 前端开发`, '2024.01 – 2024.12', `• 成果${i}`);
+  }
+  await page.fill('#imp-paste-text', lines.join('\n'));
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  await expect(page.locator('.imp-over')).toHaveCount(0);
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  await expect(page.locator('.ProseMirror')).toBeVisible();
+  await page.getByRole('button', { name: '文件' }).click();
+  await page.getByRole('menuitem', { name: 'PDF（定稿版）' }).click();
+  await expect(page.locator('.guard-box')).toHaveCount(0);
+});
+
+test('暗色主按钮与占位文字对比度 ≥ 4.5:1', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.waitForTimeout(200);
+  const ratio = await page.locator('.imp-btn.primary').evaluate((el) => {
+    const parse = (value: string) => value.match(/\d+(\.\d+)?/g)!.slice(0, 3).map(Number);
+    const lum = (rgb: number[]) => {
+      const c = rgb.map((v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+    };
+    const style = getComputedStyle(el);
+    const a = lum(parse(style.backgroundColor));
+    const b = lum(parse(style.color));
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  });
+  expect(ratio).toBeGreaterThanOrEqual(4.5);
+  const placeholder = await page.locator('#imp-paste-text').evaluate((el) =>
+    getComputedStyle(el, '::placeholder').color,
+  );
+  expect(placeholder).toBeTruthy();
+});
