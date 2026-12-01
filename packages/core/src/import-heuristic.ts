@@ -38,15 +38,39 @@ const SECTION_ALIASES: Record<string, { type: string; title: string }> = {
 const TITLE_LIKE = /^(个人简历|求职简历|简历|resume|cv)$/i;
 const CONTACT_LIKE = /(\d{2,}|@|电话|手机|邮箱|联系方式|微信|地址|现居|所在地)/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const EMAIL_IN_TEXT = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
+const EMAIL_SCAN = new RegExp(EMAIL_IN_TEXT.source, 'g');
 
-/** 联系方式按类型归一：邮箱优先；电话取数字；其余按原文。用于“同类型值冲突才进待整理”。 */
-function contactKey(text: string): { kind: 'email' | 'phone' | 'other'; key: string } {
-  const email = norm(text).match(EMAIL_IN_TEXT)?.[0]?.toLowerCase();
-  if (email) return { kind: 'email', key: email };
-  const digits = norm(text).replace(/\D/g, '');
-  if (digits.length >= 6) return { kind: 'phone', key: digits };
-  return { kind: 'other', key: norm(text).toLowerCase() };
+interface ContactPart {
+  kind: 'email' | 'phone' | 'other';
+  key: string;
+  display: string;
+}
+
+/** 从一行里拆出所有联系方式（同一行可同时有手机+邮箱），按类型+值去重。 */
+function contactPartsOf(text: string): ContactPart[] {
+  const value = norm(text);
+  const out: ContactPart[] = [];
+  const keys = new Set<string>();
+  const emails = value.match(EMAIL_SCAN) ?? [];
+  for (const email of emails) {
+    const key = `email:${email.toLowerCase()}`;
+    if (keys.has(key)) continue;
+    keys.add(key);
+    out.push({ kind: 'email', key: email.toLowerCase(), display: email });
+  }
+  const withoutEmails = value.replace(EMAIL_SCAN, ' ');
+  const phones = withoutEmails.match(/[+\d][\d\s()-]{5,}/g) ?? [];
+  for (const phone of phones) {
+    const digits = phone.replace(/\D/g, '');
+    if (digits.length < 7) continue;
+    const key = `phone:${digits}`;
+    if (keys.has(key)) continue;
+    keys.add(key);
+    out.push({ kind: 'phone', key: digits, display: phone.trim() });
+  }
+  if (!out.length && value) out.push({ kind: 'other', key: value.toLowerCase(), display: value });
+  return out;
 }
 
 const norm = (text: string) => text.replace(/\s+/g, ' ').trim();
@@ -57,7 +81,7 @@ const keyOf = (text: string) => {
 
 /** 年月内部允许 `-`（2024-01），区间分隔符另含 en dash/波浪/至到 */
 const YM = '(?:19|20)\\d{2}(?:[./年-](?:0?[1-9]|1[0-2])月?(?:[./-](?:0?[1-9]|[12]\\d|3[01]))?)?';
-const DATE_RANGE = new RegExp(`(${YM})(?![0-9])\\s*(?:[–—\\-~至到]\\s*(${YM}|至今|现在))?`);
+const DATE_RANGE = new RegExp(`(${YM})(?![0-9])\\s*(?:[–—\\-~至到]\\s*(${YM}(?![0-9])|至今|现在))?`);
 
 export function parseDateRangeText(text: string): { start?: string; end?: string; ongoing?: boolean } | null {
   const m = norm(text).match(DATE_RANGE);
@@ -421,20 +445,15 @@ function mergeProfile(builder: Builder, preamble: ImportBlock[]): string[] {
   // 3) 联系方式：同类型同值=已表示；不同类型（手机+邮箱）合并；同类型不同值=冲突进待整理
   const headerContacts: string[] = [];
   const baseContact = basic.fields.find((f) => f.label === '联系方式');
-  const seen = new Map<string, string>();
+  const seen = new Set<string>();
   if (baseContact && norm(baseContact.value)) {
-    const base = contactKey(baseContact.value);
-    seen.set(`${base.kind}:${base.key}`, baseContact.value);
+    for (const part of contactPartsOf(baseContact.value)) seen.add(`${part.kind}:${part.key}`);
   }
   for (const c of contacts) {
     used.add(c.block.id);
-    const info = contactKey(c.text);
-    const key = `${info.kind}:${info.key}`;
-    if (seen.has(key)) {
-      builder.setDest([c.block.id], basic.title);
-      continue;
-    }
-    const conflicts = info.kind !== 'other' && [...seen.keys()].some((k) => k.startsWith(`${info.kind}:`));
+    const parts = contactPartsOf(c.text);
+    const fresh = parts.filter((p) => !seen.has(`${p.kind}:${p.key}`));
+    const conflicts = fresh.some((p) => p.kind !== 'other' && [...seen].some((k) => k.startsWith(`${p.kind}:`)));
     if (conflicts) {
       builder.addInbox(c.block);
       builder.issues.push({
@@ -446,8 +465,10 @@ function mergeProfile(builder: Builder, preamble: ImportBlock[]): string[] {
       builder.setDest([c.block.id], '待整理内容');
       continue;
     }
-    seen.set(key, c.text);
-    headerContacts.push(c.text);
+    for (const part of fresh) {
+      seen.add(`${part.kind}:${part.key}`);
+      headerContacts.push(part.display);
+    }
     builder.setDest([c.block.id], basic.title);
   }
 

@@ -77,26 +77,27 @@ function pageLines(items: TextItemLike[]): string[] {
 }
 
 /**
- * 分栏/表格低置信：至少 3 行同时出现“左侧文字 + 右侧非日期文字”。
+ * 分栏/表格低置信：页面左侧与右侧都有多条非日期文字（至少 3 条右侧、跨 2 行）。
+ * 用页级分布而不是“同一 y 必须左右成对”，左右行略微错位也能识别；
  * 普通简历的右对齐日期（2022.09 – 2026.06 / 至今）被 DATE_ONLY 排除。
  */
 function likelyWideLayout(items: TextItemLike[], pageWidth: number): boolean {
   const width = pageWidth > 0 ? pageWidth : 595;
-  let risky = 0;
+  let left = 0;
+  let right = 0;
+  const rightRows = new Set<number>();
   for (const group of groupItems(items)) {
-    if (group.items.length < 2) continue;
-    const xs = group.items.map((i) => i.x);
-    if (Math.max(...xs) - Math.min(...xs) < width * 0.42) continue;
-    const split = width * 0.5;
-    const left = group.items.filter((i) => i.x < split);
-    const right = group.items.filter((i) => i.x >= split);
-    if (!left.length || !right.length) continue;
-    const rightText = right.map((i) => i.text).join(' ').trim();
-    if (rightText.length < 8 || DATE_ONLY.test(rightText)) continue;
-    risky += 1;
-    if (risky >= 3) return true;
+    for (const item of group.items) {
+      const text = normalizeLine(item.text);
+      if (!text || DATE_ONLY.test(text)) continue;
+      if (item.x < width * 0.45) left += 1;
+      else if (item.x >= width * 0.55) {
+        right += 1;
+        rightRows.add(Math.round(group.y / 20));
+      }
+    }
   }
-  return false;
+  return left >= 3 && right >= 3 && rightRows.size >= 2;
 }
 
 export async function parsePdf(arrayBuffer: ArrayBuffer): Promise<ImportParseResult> {

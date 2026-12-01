@@ -107,6 +107,22 @@ describe('启发式结构器：姓名/标题', () => {
     expect(draft.raw.find((r) => r.id === 'b3')!.dest).toBe('基本信息');
   });
 
+  it('重复邮箱 + 手机号同一行：手机号不被去重逻辑带走', () => {
+    const blocks = [
+      b('b1', '张三'),
+      b('b2', '邮箱：zhang@example.com'),
+      b('b3', '手机：138-0000-0000 / zhang@example.com'),
+      b('b4', '教育经历'),
+      b('b5', '华中科技大学 · 软件工程 · 本科'),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    expect(draft.profile.contactLine).toContain('zhang@example.com');
+    expect(draft.profile.contactLine).toContain('138-0000-0000');
+    expect(draft.inbox).toHaveLength(0);
+    expect(draft.issues).toHaveLength(0);
+    expect(draft.raw.find((r) => r.id === 'b3')!.dest).toBe('基本信息');
+  });
+
   it('无基本信息标题时显式姓名/意向优先，裸页头姓名冲突进待整理', () => {
     const blocks = [
       b('b1', '张三'),
@@ -126,6 +142,8 @@ describe('启发式结构器：姓名/标题', () => {
     expect(parseDateRangeText('2024-01 - 2024-06')).toEqual({ start: '2024-01', end: '2024-06' });
     expect(parseDateRangeText('2024.01 – 至今')).toEqual({ start: '2024.01', ongoing: true });
     expect(parseDateRangeText('2024-2026')).toEqual({ start: '2024', end: '2026' });
+    expect(parseDateRangeText('2024-10 – 2024-12')).toEqual({ start: '2024-10', end: '2024-12' });
+    expect(parseDateRangeText('2024.01 – 2024.12')).toEqual({ start: '2024.01', end: '2024.12' });
   });
 
   it('条目行含 2024-01 – 2024-06：日期整体剥离，剩余片段不拼进职位', () => {
@@ -140,6 +158,25 @@ describe('启发式结构器：姓名/标题', () => {
     expect(entry.role).toBe('软件工程');
     expect(entry.start).toBe('2024-01');
     expect(entry.end).toBe('2024-06');
+  });
+
+  it('9 条经历日期 2024.01 – 2024.12 完整解析：不产生第 10 条、日期与成果归属正确', () => {
+    const blocks: ImportBlock[] = [b('b1', '张三'), b('b2', '实习经历')];
+    for (let i = 1; i <= 9; i += 1) {
+      blocks.push(b(`o${i}`, `公司${i} · 前端开发`));
+      blocks.push(b(`d${i}`, '2024.01 – 2024.12'));
+      blocks.push(b(`x${i}`, `• 成果${i}`, 'bullet'));
+    }
+    const draft = structureHeuristic(blocks, ctx());
+    const section = draft.sections.find((s) => s.type === 'experience')!;
+    expect(section.entries).toHaveLength(9);
+    for (let i = 0; i < 9; i += 1) {
+      const entry = section.entries[i]!;
+      expect(entry.start).toBe('2024.01');
+      expect(entry.end).toBe('2024.12');
+      expect(entry.bullets).toHaveLength(1);
+      expect(entry.bullets[0]!.text).toBe(`成果${i + 1}`);
+    }
   });
 
   it('只有页头联系方式：进入 profile.contactLine，不重复造 basic 字段', () => {

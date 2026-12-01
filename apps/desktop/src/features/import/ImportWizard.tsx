@@ -66,24 +66,29 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
   const [createdId, setCreatedId] = useState<string | null>(null);
   const createdRef = useRef<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  /** 解析请求序号：文件/拖入/粘贴共用；只有最新请求有权写入草稿 */
+  const parseSeq = useRef(0);
 
   useEffect(() => {
     // 来源页有内容也算未完成：顶部返回/底部取消/关窗都要先确认
     importSession.setActive((step !== 'source' && !!draft) || (step === 'source' && !!paste.trim()));
   }, [step, draft, paste]);
   useEffect(() => () => {
+    parseSeq.current += 1;
     importSession.setActive(false);
     importSession.setWriting(false);
   }, []);
   useEffect(() => {
     if (!rawOpen || rawFocusPage == null) return;
-    const el = document.querySelector<HTMLElement>(`.imp-raw-win [data-raw-page="${rawFocusPage}"]`);
+    const block = document.querySelector<HTMLElement>(`.imp-raw-win .imp-raw-block[data-raw-page="${rawFocusPage}"]`);
+    const el = block ?? document.querySelector<HTMLElement>(`.imp-raw-win [data-raw-page="${rawFocusPage}"]`);
     if (!el) return;
     el.scrollIntoView({ block: 'center', behavior: 'smooth' });
     el.focus({ preventScroll: true });
   }, [rawOpen, rawFocusPage]);
 
-  const acceptResult = async (result: ImportParseResult) => {
+  const acceptResult = async (result: ImportParseResult, requestId: number) => {
+    if (requestId !== parseSeq.current) return;
     if (!result.blocks.length) {
       setError(t('import.noText'));
       return;
@@ -95,7 +100,9 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
       noTextPages: result.noTextPages,
       warnings: result.warnings,
     });
+    if (requestId !== parseSeq.current) return; // 过期解析结果无权覆盖当前草稿
     setDraft(d);
+    setDateDrafts({});
     // 有疑点时正常分区默认收起，只展开基本信息与问题区；用户可按导航展开
     setCollapsed(new Set(d.issues.length ? d.sections.filter((s) => s.type !== 'basic').map((s) => s.id) : []));
     setActiveNav(null);
@@ -104,7 +111,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
     setImportError(null);
   };
 
-  const parseBuffer = async (name: string, buf: ArrayBuffer) => {
+  const parseBuffer = async (name: string, buf: ArrayBuffer, requestId: number) => {
     const lower = name.toLowerCase();
     // 解析器按需加载：mammoth/pdfjs 只在实际导入文件时进入内存（不拖慢启动）
     const result = lower.endsWith('.docx')
@@ -113,19 +120,20 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
         ? await (await import('./parsers/pdf.js')).parsePdf(buf)
         : null;
     if (!result) throw new Error(t('import.unsupported'));
-    await acceptResult(result);
+    await acceptResult(result, requestId);
   };
 
   const parseFile = async (file: File) => {
+    const requestId = ++parseSeq.current;
     setError(null);
     setBusy(true);
     try {
       if (file.size > MAX_BYTES) throw new Error(t('import.tooLarge'));
-      await parseBuffer(file.name, await file.arrayBuffer());
+      await parseBuffer(file.name, await file.arrayBuffer(), requestId);
     } catch (err) {
-      setError(t('import.parseFailed', { reason: String(err instanceof Error ? err.message : err) }));
+      if (requestId === parseSeq.current) setError(t('import.parseFailed', { reason: String(err instanceof Error ? err.message : err) }));
     } finally {
-      setBusy(false);
+      if (requestId === parseSeq.current) setBusy(false);
     }
   };
 
@@ -152,17 +160,18 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
         setDragOver(false);
         const path = event.payload.paths?.[0];
         if (!path) return;
+        const requestId = ++parseSeq.current;
         setError(null);
         setBusy(true);
         void (async () => {
           try {
             const bytes = await invoke<number[]>('read_import_file', { path, maxBytes: MAX_BYTES });
             const buf = new Uint8Array(bytes).buffer;
-            await parseBuffer(path, buf);
+            await parseBuffer(path, buf, requestId);
           } catch (err) {
-            setError(t('import.parseFailed', { reason: String(err instanceof Error ? err.message : err) }));
+            if (requestId === parseSeq.current) setError(t('import.parseFailed', { reason: String(err instanceof Error ? err.message : err) }));
           } finally {
-            setBusy(false);
+            if (requestId === parseSeq.current) setBusy(false);
           }
         })();
       });
@@ -181,15 +190,16 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
       setError(t('import.pasteEmpty'));
       return;
     }
+    const requestId = ++parseSeq.current;
     setError(null);
     setBusy(true);
     void (async () => {
       try {
-        await acceptResult(parsePasteText(paste));
+        await acceptResult(parsePasteText(paste), requestId);
       } catch (err) {
-        setError(t('import.parseFailed', { reason: String(err instanceof Error ? err.message : err) }));
+        if (requestId === parseSeq.current) setError(t('import.parseFailed', { reason: String(err instanceof Error ? err.message : err) }));
       } finally {
-        setBusy(false);
+        if (requestId === parseSeq.current) setBusy(false);
       }
     })();
   };
@@ -469,7 +479,8 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
           <button
             type="button"
             className={`imp-drop${dragOver ? ' is-over' : ''}`}
-            onClick={() => inputRef.current?.click()}
+            disabled={busy}
+            onClick={() => { if (!busy) inputRef.current?.click(); }}
             onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
             onDragLeave={() => setDragOver(false)}
             onDrop={(e) => {
@@ -499,6 +510,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
             <label htmlFor="imp-paste-text">{t('import.pasteLabel')}</label>
             <textarea
               id="imp-paste-text"
+              disabled={busy}
               value={paste}
               placeholder={t('import.pastePlaceholder')}
               onChange={(e) => { setPaste(e.target.value); setError(null); }}
@@ -802,7 +814,12 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
             </div>
           ))}
           {draft?.raw.map((b) => (
-            <div className="imp-raw-row" key={b.id}>
+            <div
+              className={`imp-raw-row imp-raw-block${rawFocusPage === b.source.page ? ' is-focus' : ''}`}
+              key={b.id}
+              data-raw-page={b.source.kind === 'pdf' ? b.source.page : undefined}
+              tabIndex={-1}
+            >
               <div className="imp-raw-pos">
                 {b.source.kind === 'pdf' ? `${t('import.pageLabel', { page: b.source.page })} · ` : ''}
                 {t('import.indexLabel', { index: b.source.index })}

@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ImportParseResult } from '@fairlens/core';
 import '../../i18n/index.js';
 import { importSession } from '../../stores/import-session.js';
 import { CloseGuardDialog } from '../../app/CloseGuard.js';
@@ -10,6 +11,7 @@ import { ImportWizard } from './ImportWizard.js';
 const mocks = vi.hoisted(() => ({
   createImported: vi.fn(),
   refresh: vi.fn(async () => undefined),
+  parsePdf: vi.fn(),
 }));
 
 vi.mock('../../stores/library.js', () => ({
@@ -17,6 +19,7 @@ vi.mock('../../stores/library.js', () => ({
     getState: () => ({ createImported: mocks.createImported, refresh: mocks.refresh }),
   },
 }));
+vi.mock('./parsers/pdf.js', () => ({ parsePdf: mocks.parsePdf }));
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -41,6 +44,7 @@ const button = (label: string): HTMLButtonElement | undefined =>
 beforeEach(() => {
   mocks.createImported.mockReset();
   mocks.refresh.mockClear();
+  mocks.parsePdf.mockReset();
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -138,5 +142,61 @@ describe('导入写入中的关窗保护', () => {
     expect(document.body.textContent).toContain('导入正在写入');
     expect(button('丢弃并关闭')!.disabled).toBe(true);
     expect(button('继续编辑')!.disabled).toBe(false);
+  });
+});
+
+describe('解析请求乱序', () => {
+  const result = (text: string): ImportParseResult => ({
+    blocks: [{ id: `b-${text}`, text, kind: 'paragraph', source: { kind: 'pdf', page: 1, index: 1 } }],
+    sourcePages: 1,
+    extractedPages: 1,
+    noTextPages: [],
+    warnings: [],
+  });
+
+  it('先选的文件晚回来：过期结果不覆盖当前草稿与已编辑标题', async () => {
+    let resolveFirst!: (v: ImportParseResult) => void;
+    let resolveSecond!: (v: ImportParseResult) => void;
+    const first = new Promise<ImportParseResult>((r) => { resolveFirst = r; });
+    const second = new Promise<ImportParseResult>((r) => { resolveSecond = r; });
+    mocks.parsePdf.mockImplementationOnce(() => first).mockImplementationOnce(() => second);
+
+    await act(async () => {
+      root.render(<ImportWizard onClose={() => undefined} onImported={async () => true} />);
+    });
+    const input = container.querySelector('input[type=file]') as HTMLInputElement;
+    const choose = async (name: string) => {
+      const file = new File(['x'], name, { type: 'application/pdf' });
+      Object.defineProperty(file, 'arrayBuffer', { value: async () => new ArrayBuffer(1) });
+      Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+      await act(async () => {
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        await Promise.resolve();
+      });
+    };
+
+    await choose('first.pdf');
+    await choose('second.pdf');
+
+    await act(async () => {
+      resolveSecond(result('SECOND'));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    const title = container.querySelector('.imp-result-card input') as HTMLInputElement;
+    expect(title.value).toBe('SECOND');
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(title, 'EDITED');
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(title.value).toBe('EDITED');
+
+    await act(async () => {
+      resolveFirst(result('FIRST'));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect((container.querySelector('.imp-result-card input') as HTMLInputElement).value).toBe('EDITED');
+    expect(container.textContent).not.toContain('FIRST');
   });
 });

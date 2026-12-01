@@ -183,6 +183,29 @@ test('回归：双联系方式 → 基本信息那条采用，页头那条留在
   await expect(canvas).toContainText('待整理内容');
 });
 
+test('重复邮箱 + 同行手机号：成品保留手机号与邮箱', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+邮箱：zhang@example.com
+手机：138-0000-0000 / zhang@example.com
+
+教育经历
+华中科技大学 · 软件工程 · 本科
+2022.09 – 2026.06
+• GPA 3.6/4.0`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await expect(page.locator('.imp-result.clean')).toBeVisible();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  const contact = page.getByLabel('联系方式');
+  await expect(contact).toHaveValue(/zhang@example\.com/);
+  await expect(contact).toHaveValue(/138-0000-0000/);
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(canvas).toContainText('zhang@example.com');
+  await expect(canvas).toContainText('138-0000-0000');
+});
+
 test('无基本信息标题：显式姓名/意向优先，裸页头姓名进待整理', async ({ page }) => {
   await enterLibrary(page);
   await page.locator('.lib-import').click();
@@ -228,7 +251,7 @@ test('页头手机+邮箱：两行都保留，干净结果不丢邮箱', async (
   await expect(page.locator('.ProseMirror')).toContainText('zhang@example.com');
 });
 
-test('日期编辑：输入过程不改写，导入后画布保留 2024-03 – 2024-08', async ({ page }) => {
+test('日期编辑：输入过程不改写，导入后画布保留 2024-10 – 2024-12', async ({ page }) => {
   await enterLibrary(page);
   await page.locator('.lib-import').click();
   await page.fill('#imp-paste-text', `张三
@@ -240,11 +263,11 @@ test('日期编辑：输入过程不改写，导入后画布保留 2024-03 – 2
   await page.getByRole('button', { name: '先检查内容' }).click();
   const date = page.getByPlaceholder('起止时间');
   await expect(date).toHaveValue('2024-01 – 2024-06');
-  await date.fill('2024-03 – 2024-08');
-  await expect(date).toHaveValue('2024-03 – 2024-08');
+  await date.fill('2024-10 – 2024-12');
+  await expect(date).toHaveValue('2024-10 – 2024-12');
   await page.getByRole('button', { name: '导入并打开' }).click();
-  await expect(page.locator('.ProseMirror')).toContainText('2024-03');
-  await expect(page.locator('.ProseMirror')).toContainText('2024-08');
+  await expect(page.locator('.ProseMirror')).toContainText('2024-10');
+  await expect(page.locator('.ProseMirror')).toContainText('2024-12');
 });
 
 test('来源页有内容：返回先确认，取消不丢输入', async ({ page }) => {
@@ -345,7 +368,9 @@ test('PDF 分栏/表格：低置信页提示，不进入快速路径；普通 PD
   await enterLibrary(page);
   for (const [file, label] of [
     ['two-column.pdf', '分栏'],
+    ['two-column-offset.pdf', '错位分栏'],
     ['table-layout.pdf', '表格'],
+    ['table-short.pdf', '短表格'],
   ] as const) {
     await page.locator('.lib-import').click();
     await page.locator('input[type=file]').setInputFiles(fixture(file));
@@ -354,12 +379,21 @@ test('PDF 分栏/表格：低置信页提示，不进入快速路径；普通 PD
     await page.getByRole('button', { name: '对照原文' }).first().click();
     const row = page.locator('.imp-raw-row[data-raw-page="1"]').filter({ hasText: '可能是分栏或表格' });
     await expect(row).toHaveClass(/is-focus/);
+    await expect(page.locator('.imp-raw-block[data-raw-page="1"]').first()).toBeFocused();
     await page.locator('.imp-raw-win').getByRole('button', { name: '关闭' }).click();
     await page.getByRole('button', { name: '取消' }).click();
     await page.getByRole('button', { name: '放弃并返回库' }).click();
     await page.locator('.lib-import').waitFor();
     expect(label).toBeTruthy();
   }
+});
+
+test('单栏右对齐日期：不误报为分栏/表格', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.locator('input[type=file]').setInputFiles(fixture('single-column-dates.pdf'));
+  await expect(page.locator('.imp-result')).toBeVisible();
+  await expect(page.locator('.imp-issues')).toHaveCount(0);
 });
 
 test('篇幅软上限：9 条经历全部保留并提示会分页', async ({ page }) => {
@@ -373,6 +407,9 @@ test('篇幅软上限：9 条经历全部保留并提示会分页', async ({ pag
   await page.getByRole('button', { name: '解析这段文本' }).click();
   await page.getByRole('button', { name: '先检查内容' }).click();
   await expect(page.locator('.imp-over')).toContainText('建议上限 8 条');
+  await expect(page.locator('.imp-entry')).toHaveCount(9);
+  const dates = await page.getByPlaceholder('起止时间').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+  expect(dates).toEqual(Array(9).fill('2024.01 – 2024.12'));
   await page.locator('.imp-nav').filter({ hasText: '实习经历' }).click();
   await expect(page.locator('.imp-nav').filter({ hasText: '实习经历' })).toHaveClass(/active/);
   await expect.poll(() => page.locator('.imp-main').evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
