@@ -619,10 +619,26 @@ test('英文双栏：列结构被识别并提示，不进入快速路径', async
   await expect(page.locator('.imp-issues')).toContainText('可能是分栏或表格');
 });
 
+test('窄英文双栏：右栏起点不足 300pt 也能识别', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.locator('input[type=file]').setInputFiles(fixture('two-column-en-narrow.pdf'));
+  await expect(page.locator('.imp-result.issues')).toBeVisible();
+  await expect(page.locator('.imp-issues')).toContainText('可能是分栏或表格');
+});
+
+test('单栏英文右对齐日期（Jan 2022 – Present）不误报', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.locator('input[type=file]').setInputFiles(fixture('right-dates-en.pdf'));
+  await expect(page.locator('.imp-result')).toBeVisible();
+  await expect(page.locator('.imp-issues')).toHaveCount(0);
+});
+
 test('条目计数同口径：段落引言不计入篇幅守关', async ({ page }) => {
   await enterLibrary(page);
   await page.locator('.lib-import').click();
-  const lines = ['张三', '基本信息', '姓名：张三', '个人简介', '一段引言正文。', '实习经历'];
+  const lines = ['张三', '基本信息', '姓名：张三', '实习经历', '一段引言正文。'];
   for (let i = 1; i <= 8; i += 1) {
     lines.push(`公司${i} · 前端开发`, '2024.01 – 2024.12', `• 成果${i}`);
   }
@@ -635,6 +651,14 @@ test('条目计数同口径：段落引言不计入篇幅守关', async ({ page 
   await page.getByRole('button', { name: '文件' }).click();
   await page.getByRole('menuitem', { name: 'PDF（定稿版）' }).click();
   await expect(page.locator('.guard-box')).toHaveCount(0);
+
+  // 复制入口同口径：8 条已达建议上限 → 先确认；取消不新增
+  await expect(page.locator('.fl-entry-head:not(.is-plain)')).toHaveCount(8);
+  await page.locator('.fl-entry-head:not(.is-plain) button[aria-label="条目操作"]').first().click();
+  await page.locator('.ctx-menu').getByRole('menuitem', { name: '复制条目' }).click();
+  await expect(page.locator('.guard-box')).toContainText('建议上限');
+  await page.locator('.guard-box').getByRole('button', { name: '取消' }).click();
+  await expect(page.locator('.fl-entry-head:not(.is-plain)')).toHaveCount(8);
 });
 
 test('暗色主按钮与占位文字对比度 ≥ 4.5:1', async ({ page }) => {
@@ -657,8 +681,18 @@ test('暗色主按钮与占位文字对比度 ≥ 4.5:1', async ({ page }) => {
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   });
   expect(ratio).toBeGreaterThanOrEqual(4.5);
-  const placeholder = await page.locator('#imp-paste-text').evaluate((el) =>
-    getComputedStyle(el, '::placeholder').color,
-  );
-  expect(placeholder).toBeTruthy();
+  const placeholderRatio = await page.locator('#imp-paste-text').evaluate((el) => {
+    const parse = (value: string) => value.match(/\d+(\.\d+)?/g)!.slice(0, 3).map(Number);
+    const lum = (rgb: number[]) => {
+      const c = rgb.map((v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+    };
+    const bg = lum(parse(getComputedStyle(el).backgroundColor));
+    const fg = lum(parse(getComputedStyle(el, '::placeholder').color));
+    return (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05);
+  });
+  expect(placeholderRatio).toBeGreaterThanOrEqual(4.5);
 });

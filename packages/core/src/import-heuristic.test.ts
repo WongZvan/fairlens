@@ -404,3 +404,66 @@ describe('启发式结构器：#132 复核回归', () => {
     expect(awards.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text === '2024')).toBe(true);
   });
 });
+
+describe('启发式结构器：#132 第六轮归属回归', () => {
+  const pdf = (id: string, text: string, over: Partial<ImportBlock> = {}): ImportBlock => ({
+    id,
+    text,
+    kind: 'paragraph',
+    source: { kind: 'pdf', page: 1, index: 1 },
+    layout: { fontSize: 10, x: 50, y: 800 - Number(id.replace(/\D/g, '')) * 16, gap: 16 },
+    ...over,
+  });
+
+  it('前一份只有公司+日期、后一份公司/职位/日期三行：不串岗', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', '甲公司'),
+      pdf('b3', '2024-01 – 2024-06'),
+      pdf('b4', '乙科技有限公司'),
+      pdf('b5', '后端开发工程师'),
+      pdf('b6', '2024-07 – 2024-12'),
+      pdf('b7', '负责乙项目上线', { kind: 'bullet', marker: '•' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries.map((e) => [e.org, e.role, e.start, e.end])).toEqual([
+      ['甲公司', undefined, '2024-01', '2024-06'],
+      ['乙科技有限公司', '后端开发工程师', '2024-07', '2024-12'],
+    ]);
+    expect(exp.entries[0]!.bullets).toHaveLength(0);
+    expect(exp.entries[1]!.bullets[0]!.text).toContain('乙项目');
+  });
+
+  it('普通短续行不被条目头保护误截断', () => {
+    const blocks = [
+      pdf('b1', '个人简介'),
+      pdf('b2', '本人具备多年应用开发经验，专注于多 Agent 编排，', { layout: { fontSize: 10, x: 50, y: 700, gap: 0 } }),
+      pdf('b3', '更远。', { layout: { fontSize: 10, x: 50, y: 684, gap: 16 } }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const plain = draft.sections.find((s) => s.title === '个人简介')!.entries[0]!;
+    const paragraphs = plain.bullets.filter((b) => b.kind === 'paragraph');
+    expect(paragraphs).toHaveLength(1);
+    expect(paragraphs[0]!.text).toContain('更远。');
+  });
+
+  it.each([
+    ['有项目符号', true],
+    ['无项目符号', false],
+  ])('获奖说明 + 独立年份（%s）：年份保持可见正文', (_label, withBullet) => {
+    const blocks: ImportBlock[] = [
+      { id: 'p1', text: '获奖经历', kind: 'paragraph', source: { kind: 'paste', index: 1 } },
+      withBullet
+        ? { id: 'p2', text: '年度杰出员工', kind: 'bullet', marker: '•', source: { kind: 'paste', index: 2 } }
+        : { id: 'p2', text: '获得年度杰出员工称号', kind: 'paragraph', source: { kind: 'paste', index: 2 } },
+      { id: 'p3', text: '2024', kind: 'paragraph', source: { kind: 'paste', index: 3 } },
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const awards = draft.sections.find((s) => s.title === '获奖经历')!;
+    const entry = awards.entries[0]!;
+    expect(entry.plain).toBe(true);
+    expect(entry.start).toBeUndefined();
+    expect(entry.bullets.some((b) => b.kind === 'paragraph' && b.text === '2024')).toBe(true);
+  });
+});
