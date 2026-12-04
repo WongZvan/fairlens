@@ -51,7 +51,15 @@ const SECTION_ALIASES: Record<string, { type: string; title: string }> = {
   summary: { type: 'summary', title: '个人简介' },
   skills: { type: 'skill', title: '技能' },
   experience: { type: 'experience', title: '工作经历' },
+  'work experience': { type: 'experience', title: '工作经历' },
+  'professional experience': { type: 'experience', title: '工作经历' },
+  employment: { type: 'experience', title: '工作经历' },
   projects: { type: 'project', title: '项目经历' },
+  'project experience': { type: 'project', title: '项目经历' },
+  education: { type: 'education', title: '教育经历' },
+  'technical skills': { type: 'skill', title: '技能' },
+  certifications: { type: 'certificates', title: '证书' },
+  awards: { type: 'awards', title: '荣誉奖项' },
 };
 
 /** 去尾部英文/括号噪声：「专业技能 Skills」→「专业技能」 */
@@ -63,7 +71,14 @@ function normalizeHeadingText(text: string): string {
 }
 
 const TITLE_LIKE = /^(个人简历|求职简历|简历|resume|cv)$/i;
-const CONTACT_LIKE = /(\d{2,}|@|电话|手机|邮箱|联系方式|微信|地址|现居|所在地)/;
+const CONTACT_KEYWORD = /(电话|手机|邮箱|联系方式|微信|地址|现居|所在地)/;
+
+/** 是否有可验证的联系方式（邮箱/7 位以上电话/联系方式关键词），而不是只有年份数字 */
+function hasContactEvidence(text: string): boolean {
+  const value = norm(text);
+  if (EMAIL.test(value) || CONTACT_KEYWORD.test(value)) return true;
+  return contactPartsOf(value).some((part) => part.kind !== 'other');
+}
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 const EMAIL_SCAN = new RegExp(EMAIL_IN_TEXT.source, 'g');
@@ -174,14 +189,17 @@ const keyOf = (text: string) => {
 
 /** 年月内部允许 `-`（2024-01），区间分隔符另含 en dash/波浪/至到 */
 const YM = '(?:19|20)\\d{2}(?:[./年-](?:0?[1-9]|1[0-2])月?(?:[./-](?:0?[1-9]|[12]\\d|3[01]))?)?';
-const DATE_RANGE = new RegExp(`(${YM})(?![0-9])\\s*(?:[–—\\-~至到]\\s*(${YM}(?![0-9])|至今|现在))?`);
+const EN_MONTH = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
+const EN_DATE = `(?:${EN_MONTH}\\.?\\s+)?(?:19|20)\\d{2}(?:\\s+${EN_MONTH}\\.?)?`;
+const DATE_TOKEN = `(?:${YM}|${EN_DATE})`;
+const DATE_RANGE = new RegExp(`(${DATE_TOKEN})(?![0-9])\\s*(?:[–—\\-~至到]|to)\\s*(${DATE_TOKEN}(?![0-9])|至今|现在|Present|Current|Now)?`, 'i');
 
 export function parseDateRangeText(text: string): { start?: string; end?: string; ongoing?: boolean } | null {
   const m = norm(text).match(DATE_RANGE);
   if (!m) return null;
   const start = m[1] ?? undefined;
   const rawEnd = m[2] ?? undefined;
-  const ongoing = !!rawEnd && /至今|现在/.test(rawEnd);
+  const ongoing = !!rawEnd && /至今|现在|^Present$|^Current$|^Now$/i.test(rawEnd);
   return {
     ...(start ? { start } : {}),
     ...(rawEnd && !ongoing ? { end: rawEnd } : {}),
@@ -194,6 +212,7 @@ const isDateOnly = (text: string) => {
   if (!r) return false;
   return norm(text).replace(DATE_RANGE, '').replace(/[（(].*?[）)]/g, '').trim() === '';
 };
+const isYearOnly = (text: string) => /^(?:19|20)\d{2}$/.test(norm(text));
 
 function entryFromLine(text: string): DraftEntry | null {
   const clean = norm(text);
@@ -221,7 +240,13 @@ function entryFromLine(text: string): DraftEntry | null {
 }
 
 function sectionAliasFor(text: string): { type: string; title: string } | null {
-  return SECTION_ALIASES[text] ?? SECTION_ALIASES[normalizeHeadingText(text)] ?? null;
+  const normalized = normalizeHeadingText(text);
+  // 英文标题大小写不敏感：Experience / Skills / Projects
+  return SECTION_ALIASES[text]
+    ?? SECTION_ALIASES[text.toLowerCase()]
+    ?? SECTION_ALIASES[normalized]
+    ?? SECTION_ALIASES[normalized.toLowerCase()]
+    ?? null;
 }
 
 function sectionHeadingFor(block: ImportBlock, index: number, blocks: ImportBlock[]): { type: string; title: string } | null {
@@ -229,6 +254,8 @@ function sectionHeadingFor(block: ImportBlock, index: number, blocks: ImportBloc
   if (!text) return null;
   const alias = sectionAliasFor(text);
   if (alias) return alias;
+  // 原文件项目符号行是正文（#133），不能因为“短行 + 下一要点”被提成自定义分区
+  if (VISUAL_BULLET.test(text)) return null;
   if (TITLE_LIKE.test(text)) return null;
   if (block.kind === 'heading') return { type: 'custom', title: normalizeHeadingText(text) || text };
 
@@ -517,7 +544,7 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
     if (isShortHeader(block) && nextLooksLikeEntryContent(i)) {
       const next = blocks[i + 1];
       // 「说明 + 独立年份」不是条目头：年份应作为可见正文，而不是隐藏/错位到条目头
-      if (pendingHeader.length === 0 && next && isDateOnly(next.text) && !looksLikeOrg(text)) {
+      if (pendingHeader.length === 0 && next && isYearOnly(next.text) && !looksLikeOrg(text)) {
         addParagraph([block]);
         continue;
       }
@@ -545,14 +572,22 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
 
     // 同页 PDF 段落续行合并；blockIds 保留逐行原文，raw 仍可逐行追溯
     const run = [block];
+    const startsWithVisualBullet = VISUAL_BULLET.test(norm(block.text));
     while (i + 1 < blocks.length) {
       const next = blocks[i + 1]!;
       if (!canMergeParagraph(blocks[i]!, next)) break;
-      // 段落续行不能吞掉下一个条目头/日期行：只有“短行 + 后续日期/要点”才算条目头
+      // 段落续行不能吞掉下一个条目头/日期行。
       if (isDateOnly(next.text)) break;
       const nextEntry = entryFromLine(next.text);
-      if (nextEntry && (!!parseDateRangeText(next.text) || norm(next.text).length <= 40)) break;
-      if (isShortHeader(next) && nextLooksLikeEntryContent(i + 1)) break;
+      // 任意可识别条目行（公司+日期/公司 | 职位）都不能被正文续行吞掉；长标题同样算条目头
+      if (nextEntry) break;
+      const after = blocks[i + 2];
+      const after2 = blocks[i + 3];
+      // 视觉项目符号段落内：短续行可并入当前段落；但“短行 + 日期”仍是下一份工作头
+      if (isShortHeader(next) && after && isDateOnly(after.text)) break;
+      // 下一份工作可能由“公司 + 职位 + 日期”三行组成，第二行也是短标题
+      if (isShortHeader(next) && after && after2 && isShortHeader(after) && isDateOnly(after2.text)) break;
+      if (!startsWithVisualBullet && isShortHeader(next) && nextLooksLikeEntryContent(i + 1)) break;
       i += 1;
       run.push(blocks[i]!);
     }
@@ -685,13 +720,13 @@ function mergeProfile(builder: Builder, preamble: ImportBlock[]): ProfileMergeRe
   if (!lines.length) return { contacts: [] };
 
   const used = new Set<string>();
-  const titleLine = lines.find((x) => TITLE_LIKE.test(x.text) && !CONTACT_LIKE.test(x.text));
+  const titleLine = lines.find((x) => TITLE_LIKE.test(x.text) && !hasContactEvidence(x.text));
   if (titleLine) {
     builder.setDest([titleLine.block.id], '文档标题');
     used.add(titleLine.block.id);
   }
   const nonTitle = lines.filter((x) => !TITLE_LIKE.test(x.text));
-  const contacts = nonTitle.filter((x) => CONTACT_LIKE.test(x.text) || EMAIL.test(x.text));
+  const contacts = nonTitle.filter((x) => hasContactEvidence(x.text));
   const keyLines = nonTitle.filter((x) => !contacts.includes(x) && keyOf(x.text));
   const nameLine = nonTitle.find((x) => !contacts.includes(x) && !keyOf(x.text));
   const headlineLine = nonTitle.find((x) => x !== nameLine && !contacts.includes(x) && !keyOf(x.text));

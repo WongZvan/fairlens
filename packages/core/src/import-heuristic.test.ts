@@ -144,6 +144,8 @@ describe('启发式结构器：姓名/标题', () => {
     expect(parseDateRangeText('2024-2026')).toEqual({ start: '2024', end: '2026' });
     expect(parseDateRangeText('2024-10 – 2024-12')).toEqual({ start: '2024-10', end: '2024-12' });
     expect(parseDateRangeText('2024.01 – 2024.12')).toEqual({ start: '2024.01', end: '2024.12' });
+    expect(parseDateRangeText('Jan 2022 – Present')).toEqual({ start: 'Jan 2022', ongoing: true });
+    expect(parseDateRangeText('2019 – 2022')).toEqual({ start: '2019', end: '2022' });
   });
 
   it('条目行含 2024-01 – 2024-06：日期整体剥离，剩余片段不拼进职位', () => {
@@ -509,5 +511,149 @@ describe('启发式结构器：#132 第六轮归属回归', () => {
     expect(entry.plain).toBe(true);
     expect(entry.start).toBeUndefined();
     expect(entry.bullets.some((b) => b.kind === 'paragraph' && b.text === '2024')).toBe(true);
+  });
+});
+
+describe('启发式结构器：codex #133 复核回归', () => {
+  const pdf = (id: string, text: string, over: Partial<ImportBlock> = {}): ImportBlock => ({
+    id,
+    text,
+    kind: 'paragraph',
+    source: { kind: 'pdf', page: 1, index: Number(id.replace(/\D/g, '')) || 1 },
+    layout: { fontSize: 10, x: 50, y: 800 - Number(id.replace(/\D/g, '')) * 16, gap: 16 },
+    ...over,
+  });
+  const bullet = (id: string, text: string, over: Partial<ImportBlock> = {}) =>
+    pdf(id, text, { kind: 'bullet', ...over });
+
+  it('无后缀公司名 + 日期区间：Microsoft/GitHub 各成条目，不被当成“说明+年份”正文', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Microsoft'),
+      pdf('b3', '2020-01 – 2022-01'),
+      bullet('b4', '负责平台交付', { marker: '*' }),
+      pdf('b5', 'GitHub'),
+      pdf('b6', '2022-02 – 2024-02'),
+      bullet('b7', '负责开发者体验', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries.map((e) => [e.org, e.start, e.end])).toEqual([
+      ['Microsoft', '2020-01', '2022-01'],
+      ['GitHub', '2022-02', '2024-02'],
+    ]);
+    expect(exp.entries[0]!.bullets[0]!.id).toContain('b4');
+    expect(exp.entries[1]!.bullets[0]!.id).toContain('b7');
+  });
+
+  it('视觉项目符号正文后紧接“公司/职位/日期”三行：不把公司吞进上一条正文', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', '甲公司'),
+      pdf('b3', '前端开发工程师'),
+      pdf('b4', '2024-01 – 2024-06'),
+      pdf('b5', '• 负责甲项目交付与维护'),
+      pdf('b6', '乙科技有限公司'),
+      pdf('b7', '后端开发工程师'),
+      pdf('b8', '2024-07 – 2024-12'),
+      pdf('b9', '• 负责乙项目架构与上线'),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries.map((e) => [e.org, e.role, e.start, e.end])).toEqual([
+      ['甲公司', '前端开发工程师', '2024-01', '2024-06'],
+      ['乙科技有限公司', '后端开发工程师', '2024-07', '2024-12'],
+    ]);
+    expect(exp.entries[0]!.bullets.some((b) => b.text.includes('甲项目'))).toBe(true);
+    expect(exp.entries[0]!.bullets.some((b) => b.text.includes('乙项目'))).toBe(false);
+    expect(exp.entries[1]!.bullets.some((b) => b.text.includes('乙项目'))).toBe(true);
+  });
+
+  it('第一家日期在行内、第二家公司下一行：第二家不被填成第一家的职位', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Microsoft 2020-01 – 2022-01'),
+      bullet('b3', '负责平台交付', { marker: '*' }),
+      pdf('b4', 'GitHub'),
+      pdf('b5', '2022-02 – 2024-02'),
+      bullet('b6', '负责开发者体验', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries.map((e) => [e.org, e.role, e.start, e.end])).toEqual([
+      ['Microsoft', undefined, '2020-01', '2022-01'],
+      ['GitHub', undefined, '2022-02', '2024-02'],
+    ]);
+    expect(exp.entries[0]!.bullets.some((b) => b.text.includes('平台交付'))).toBe(true);
+    expect(exp.entries[1]!.bullets.some((b) => b.text.includes('开发者体验'))).toBe(true);
+  });
+
+  it('长 公司 | 职位 标题不被上一段正文吞掉', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Microsoft'),
+      pdf('b3', '2020-01 – 2022-01'),
+      bullet('b4', '负责平台交付', { marker: '*' }),
+      pdf('b5', '一段普通正文，', { layout: { fontSize: 10, x: 50, y: 700, gap: 0 } }),
+      pdf('b6', 'GitHub | Senior Software Engineer and Platform Lead', { layout: { fontSize: 10, x: 50, y: 684, gap: 16 } }),
+      bullet('b7', '负责开发者体验', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(2);
+    expect(exp.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text.includes('普通正文'))).toBe(true);
+    expect(exp.entries[1]).toMatchObject({ org: 'GitHub', role: 'Senior Software Engineer and Platform Lead' });
+    expect(exp.entries[1]!.bullets[0]!.text).toBe('负责开发者体验');
+  });
+
+  it('原符号短行不是分区：● 阶段一 留在工作经历，后续 Markdown 成果不被移走', () => {
+    const blocks: ImportBlock[] = [
+      { id: 'b1', text: '工作经历', kind: 'paragraph', source: { kind: 'paste', index: 1 } },
+      { id: 'b2', text: 'Microsoft', kind: 'paragraph', source: { kind: 'paste', index: 2 } },
+      { id: 'b3', text: '2020-01 – 2022-01', kind: 'paragraph', source: { kind: 'paste', index: 3 } },
+      { id: 'b4', text: '● 阶段一', kind: 'paragraph', source: { kind: 'paste', index: 4 } },
+      { id: 'b5', text: 'Markdown 成果', kind: 'bullet', marker: '-', source: { kind: 'paste', index: 5 } },
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const titles = draft.sections.map((s) => s.title);
+    expect(titles).not.toContain('● 阶段一');
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(1);
+    const entry = exp.entries[0]!;
+    expect(entry.bullets.some((b) => b.kind === 'paragraph' && b.text === '● 阶段一')).toBe(true);
+    expect(entry.bullets.some((b) => b.kind !== 'paragraph' && b.text === 'Markdown 成果')).toBe(true);
+    expect(draft.sections.filter((s) => s.type === 'custom')).toHaveLength(0);
+  });
+
+  it('PDF 原符号段落内的短续行仍合并（不被当条目头拆开）', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Microsoft 2020-01 – 2022-01', { layout: { fontSize: 10, x: 15, y: 800, gap: 16 } }),
+      pdf('b3', '● 阶段一', { layout: { fontSize: 10, x: 20, y: 700, gap: 0 } }),
+      pdf('b4', '上线。', { layout: { fontSize: 10, x: 26, y: 684, gap: 16 } }),
+      bullet('b5', 'Markdown 成果', { marker: '*', layout: { fontSize: 10, x: 20, y: 660, gap: 18 } }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const entry = draft.sections.find((s) => s.type === 'experience')!.entries[0]!;
+    const paragraph = entry.bullets.find((b) => b.kind === 'paragraph')!;
+    expect(paragraph.text).toBe('● 阶段一上线。');
+    expect(paragraph.blockIds).toEqual(['b3', 'b4']);
+    expect(entry.bullets.filter((b) => b.kind !== 'paragraph')).toHaveLength(1);
+  });
+
+  it('英文页头/分区：right-dates-en 八条公司不进入联系方式，Experience 识别为工作经历', () => {
+    const blocks: ImportBlock[] = [pdf('b1', 'Resume'), pdf('b2', 'Experience')];
+    for (let i = 1; i <= 8; i += 1) {
+      blocks.push(pdf(`c${i}`, `Company ${i} Jan 2022 – Present`));
+    }
+    const draft = structureHeuristic(blocks, ctx());
+    expect(draft.title).toBe('Resume');
+    expect(draft.profile.name).toBe('');
+    expect(draft.profile.contactLine).toBeUndefined();
+    expect(draft.sections.map((s) => s.title)).toContain('工作经历');
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(8);
+    expect(exp.entries.map((e) => e.org)).toEqual(Array.from({ length: 8 }, (_, i) => `Company ${i + 1}`));
+    expect(draft.inbox).toHaveLength(0);
   });
 });

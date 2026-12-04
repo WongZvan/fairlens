@@ -2,6 +2,7 @@
  * 结构树（m1.5；#133 用户 2026-12-01 拍板）：树只显示分区（个人信息/工作经历/项目经历/技能…），
  * 不显示条目、字段、技能组与要点；分区行可拖拽调整顺序（写回 doc.sections）。
  */
+import { useEffect, useRef } from 'react';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -85,6 +86,21 @@ function SortableSection({ id, label, count, countLabel, dragLabel, onClick, onM
   onMove: (delta: -1 | 1) => void;
 }) {
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const labelRef = useRef<HTMLButtonElement>(null);
+
+  // 原生按钮的 Enter/Space 在当前树容器里会被其他全局键盘监听截断；
+  // 直接在按钮节点上挂键盘激活，保留“标题按钮可键盘定位”的原生语义。
+  useEffect(() => {
+    const el = labelRef.current;
+    if (!el) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      onClick();
+    };
+    el.addEventListener('keydown', onKey);
+    return () => el.removeEventListener('keydown', onKey);
+  }, [onClick]);
   return (
     <div
       className="tree-item section-row"
@@ -109,10 +125,8 @@ function SortableSection({ id, label, count, countLabel, dragLabel, onClick, onM
       <button
         type="button"
         className="tree-label"
-        onClick={(e) => {
-          if ((e as unknown as { detail: number }).detail === 0) return; // 拖拽结束的合成点击不滚动
-          onClick();
-        }}
+        ref={labelRef}
+        onClick={onClick}
       >
         {label}
       </button>

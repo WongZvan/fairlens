@@ -61,24 +61,30 @@ test('Markdown 列表才生成要点：原文件 • 段落保留符号，正文
 华中科技大学 · 软件工程 · 本科
 2022.09 – 2026.06
 * 星号要点
-• 原文件项目符号段落`);
+• 原文件项目符号段落
+● 阶段一
+- Markdown 成果`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
   await page.getByRole('button', { name: '先检查内容' }).click();
 
-  await expect(page.locator('textarea.is-bullet')).toHaveCount(1);
+  await expect(page.locator('textarea.is-bullet')).toHaveCount(2);
   const bulletValues = await page.locator('textarea.is-bullet').evaluateAll((els) =>
     els.map((e) => (e as HTMLTextAreaElement).value),
   );
-  expect(bulletValues).toEqual(['星号要点']);
+  expect(bulletValues.sort()).toEqual(['Markdown 成果', '星号要点'].sort());
   const paragraphValues = await page.locator('textarea.is-paragraph').evaluateAll((els) =>
     els.map((e) => (e as HTMLTextAreaElement).value),
   );
   expect(paragraphValues.some((v) => v.includes('• 原文件项目符号段落'))).toBe(true);
+  expect(paragraphValues.some((v) => v.includes('● 阶段一'))).toBe(true);
 
   await page.getByRole('button', { name: '导入并打开' }).click();
+  await expect(page.locator('.ProseMirror')).toBeVisible();
   const canvas = page.locator('.ProseMirror');
+  await expect(page.locator('.tree-item.section-row')).toHaveCount(2);
+  await expect(page.locator('.tree-label').filter({ hasText: '● 阶段一' })).toHaveCount(0);
   const bullets = canvas.locator('li[data-type="fl-bullet"]:not([data-kind="paragraph"])');
-  await expect(bullets).toHaveCount(1);
+  await expect(bullets).toHaveCount(2);
   await expect(canvas.locator('li[data-kind="paragraph"]').filter({ hasText: '• 原文件项目符号段落' })).toHaveCount(1);
 
   // 正文里输入 Markdown 前缀 `* ` 才转成要点；普通段落不会自动加标记
@@ -86,8 +92,36 @@ test('Markdown 列表才生成要点：原文件 • 段落保留符号，正文
   await paragraph.click();
   await page.keyboard.press('Home');
   await page.keyboard.type('* ');
+  await expect(bullets).toHaveCount(3);
   await expect(bullets.filter({ hasText: '• 原文件项目符号段落' })).toHaveCount(1);
   await expect(canvas.locator('li[data-kind="paragraph"]').filter({ hasText: '• 原文件项目符号段落' })).toHaveCount(0);
+});
+
+test('无后缀公司名 + 日期：各成条目，第二家公司不被填成第一家职位', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+工作经历
+Microsoft
+2020-01 – 2022-01
+* 平台交付
+GitHub
+2022-02 – 2024-02
+* 开发者体验`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  await expect(page.locator('.imp-entry')).toHaveCount(2);
+  const heads = page.locator('.imp-entry-head');
+  await expect(heads.nth(0).locator('input').nth(0)).toHaveValue('Microsoft');
+  await expect(heads.nth(0).locator('input').nth(1)).toHaveValue('');
+  await expect(heads.nth(0).locator('input').nth(2)).toHaveValue('2020-01 – 2022-01');
+  await expect(heads.nth(1).locator('input').nth(0)).toHaveValue('GitHub');
+  await expect(heads.nth(1).locator('input').nth(2)).toHaveValue('2022-02 – 2024-02');
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(canvas.locator('.fl-entry-head:not(.is-plain)')).toHaveCount(2);
+  await expect(canvas).toContainText('平台交付');
+  await expect(canvas).toContainText('开发者体验');
 });
 
 test('大纲树只显示分区：无条目/字段叶节点，分区行可拖拽换序', async ({ page }) => {
@@ -102,6 +136,7 @@ test('大纲树只显示分区：无条目/字段叶节点，分区行可拖拽�
 * 星号要点`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
   await page.getByRole('button', { name: '导入并打开' }).click();
+  await expect(page.locator('.ProseMirror')).toBeVisible();
   const rows = page.locator('.tree-item.section-row');
   await expect(rows).toHaveCount(2);
   await expect(page.locator('.tree-item.sub')).toHaveCount(0);
@@ -109,6 +144,24 @@ test('大纲树只显示分区：无条目/字段叶节点，分区行可拖拽�
   await expect(page.locator('.tree-leaf-label')).toHaveCount(0);
   await expect(rows.nth(0).locator('.tree-label')).toHaveText('基本信息');
   await expect(rows.nth(1).locator('.tree-label')).toHaveText('教育经历');
+
+  // 标题按钮保留原生键盘激活：Enter/Space 都触发 scrollIntoView
+  await page.evaluate(() => {
+    (window as unknown as { __scrollCalls: number }).__scrollCalls = 0;
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (...args: Parameters<Element['scrollIntoView']>) {
+      (window as unknown as { __scrollCalls: number }).__scrollCalls += 1;
+      return original.apply(this, args);
+    };
+  });
+  const titleButton = rows.nth(0).locator('.tree-label');
+  await titleButton.focus();
+  await expect(titleButton).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __scrollCalls: number }).__scrollCalls)).toBe(1);
+  await titleButton.focus();
+  await page.keyboard.press('Space');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __scrollCalls: number }).__scrollCalls)).toBe(2);
 
   const handle = rows.nth(1).locator('.tree-drag');
   const target = rows.nth(0);
@@ -124,12 +177,25 @@ test('大纲树只显示分区：无条目/字段叶节点，分区行可拖拽�
   await expect(rows.nth(0).locator('.tree-label')).toHaveText('教育经历');
   await expect(rows.nth(1).locator('.tree-label')).toHaveText('基本信息');
 
-  // 键盘等同：聚焦拖拽把手 → Space 拿起 → 方向键移动 → Space 放下
+  // 键盘换序：聚焦拖拽把手 → ArrowDown 直接下移一位
   const keyboardHandle = rows.nth(0).locator('.tree-drag');
   await keyboardHandle.focus();
   await page.keyboard.press('ArrowDown');
   await expect(rows.nth(0).locator('.tree-label')).toHaveText('基本信息');
   await expect(rows.nth(1).locator('.tree-label')).toHaveText('教育经历');
+
+  // 再下移一次，换序后保存并重新打开仍保持
+  await keyboardHandle.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(0).locator('.tree-label')).toHaveText('教育经历');
+  await page.keyboard.press('Control+S');
+  await expect(page.locator('.toast')).toContainText('已保存');
+  await page.getByRole('button', { name: '返回简历库' }).click();
+  await page.getByRole('button', { name: '打开 张三' }).click();
+  await expect(page.locator('.ProseMirror')).toBeVisible();
+  const reopened = page.locator('.tree-item.section-row');
+  await expect(reopened.nth(0).locator('.tree-label')).toHaveText('教育经历');
+  await expect(reopened.nth(1).locator('.tree-label')).toHaveText('基本信息');
 });
 
 test('清空姓名导入：页头保持空，导出被拦截', async ({ page }) => {
@@ -714,12 +780,25 @@ test('窄英文双栏：右栏起点不足 300pt 也能识别', async ({ page })
   await expect(page.locator('.imp-issues')).toContainText('可能是分栏或表格');
 });
 
-test('单栏英文右对齐日期（Jan 2022 – Present）不误报', async ({ page }) => {
+test('单栏英文右对齐日期（Jan 2022 – Present）不误报，八条经历进入成品', async ({ page }) => {
   await enterLibrary(page);
   await page.locator('.lib-import').click();
   await page.locator('input[type=file]').setInputFiles(fixture('right-dates-en.pdf'));
-  await expect(page.locator('.imp-result')).toBeVisible();
+  await expect(page.locator('.imp-result.clean')).toBeVisible();
   await expect(page.locator('.imp-issues')).toHaveCount(0);
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  await expect(page.getByLabel('姓名')).toHaveValue('');
+  await expect(page.locator('.imp-entry')).toHaveCount(8);
+  const orgs = await page.locator('.imp-entry-head').evaluateAll((heads) =>
+    heads.map((head) => (head.querySelectorAll('input')[0] as HTMLInputElement | undefined)?.value ?? ''),
+  );
+  expect(orgs).toEqual(Array.from({ length: 8 }, (_, i) => `Company ${i + 1}`));
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(canvas.locator('.fl-entry-head:not(.is-plain)')).toHaveCount(8);
+  await expect(canvas).toContainText('Company 1');
+  await expect(canvas).toContainText('Company 8');
+  await expect(canvas).not.toContainText('Experience');
 });
 
 test('条目计数同口径：段落引言不计入篇幅守关', async ({ page }) => {
