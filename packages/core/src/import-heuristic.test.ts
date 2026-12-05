@@ -144,6 +144,10 @@ describe('启发式结构器：姓名/标题', () => {
     expect(parseDateRangeText('2024-2026')).toEqual({ start: '2024', end: '2026' });
     expect(parseDateRangeText('2024-10 – 2024-12')).toEqual({ start: '2024-10', end: '2024-12' });
     expect(parseDateRangeText('2024.01 – 2024.12')).toEqual({ start: '2024.01', end: '2024.12' });
+    expect(parseDateRangeText('2024')).toEqual({ start: '2024' });
+    expect(parseDateRangeText('2024.11')).toEqual({ start: '2024.11' });
+    expect(parseDateRangeText('2024-11')).toEqual({ start: '2024-11' });
+    expect(parseDateRangeText('2024-11 – 2025-01')).toEqual({ start: '2024-11', end: '2025-01' });
     expect(parseDateRangeText('Jan 2022 – Present')).toEqual({ start: 'Jan 2022', ongoing: true });
     expect(parseDateRangeText('2019 – 2022')).toEqual({ start: '2019', end: '2022' });
   });
@@ -544,6 +548,54 @@ describe('启发式结构器：codex #133 复核回归', () => {
     ]);
     expect(exp.entries[0]!.bullets[0]!.id).toContain('b4');
     expect(exp.entries[1]!.bullets[0]!.id).toContain('b7');
+  });
+
+  it('项目行末尾单年份：进入 start，不残留在机构/职位', () => {
+    const blocks = [
+      pdf('b1', '项目经历'),
+      pdf('b2', '多智能体代码审查系统 个人项目 2026'),
+      bullet('b3', '负责审查编排', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const project = draft.sections.find((s) => s.type === 'project')!;
+    expect(project.entries[0]).toMatchObject({ org: '多智能体代码审查系统 个人项目', start: '2026' });
+    expect(project.entries[0]!.role).toBeUndefined();
+  });
+
+  it('Markdown 英文别名要点不提升为分区：Education/Built/Impact 留在当前经历', () => {
+    const blocks: ImportBlock[] = [
+      { id: 'b1', text: '工作经历', kind: 'paragraph', source: { kind: 'paste', index: 1 } },
+      { id: 'b2', text: 'Microsoft', kind: 'paragraph', source: { kind: 'paste', index: 2 } },
+      { id: 'b3', text: '2024-01 – 2024-12', kind: 'paragraph', source: { kind: 'paste', index: 3 } },
+      { id: 'b4', text: 'Education', kind: 'bullet', marker: '*', source: { kind: 'paste', index: 4 } },
+      { id: 'b5', text: 'Built learning tools', kind: 'bullet', marker: '-', source: { kind: 'paste', index: 5 } },
+      { id: 'b6', text: 'Impact', kind: 'bullet', marker: '*', source: { kind: 'paste', index: 6 } },
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    expect(draft.sections.map((s) => s.title)).not.toContain('教育经历');
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(1);
+    expect(exp.entries[0]!.org).toBe('Microsoft');
+    expect(exp.entries[0]!.bullets.map((b) => b.text)).toEqual(['Education', 'Built learning tools', 'Impact']);
+  });
+
+  it('PDF 正文里的多竖线技术栈不造假经历', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', '甲公司'),
+      pdf('b3', '2024-01 – 2024-12'),
+      pdf('b4', '负责交易链路稳定性，', { layout: { fontSize: 10, x: 50, y: 700, gap: 0 } }),
+      pdf('b5', 'Kafka | PostgreSQL | Redis | Milvus | Elasticsearch', { layout: { fontSize: 10, x: 50, y: 684, gap: 16 } }),
+      bullet('b6', '负责监控告警', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(1);
+    expect(exp.entries[0]!.org).toBe('甲公司');
+    const paragraph = exp.entries[0]!.bullets.find((b) => b.kind === 'paragraph')!;
+    expect(paragraph.text).toContain('Kafka | PostgreSQL | Redis');
+    expect(paragraph.blockIds).toEqual(['b4', 'b5']);
+    expect(exp.entries[0]!.bullets.filter((b) => b.kind !== 'paragraph')).toHaveLength(1);
   });
 
   it('视觉项目符号正文后紧接“公司/职位/日期”三行：不把公司吞进上一条正文', () => {

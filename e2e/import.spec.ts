@@ -396,6 +396,51 @@ test('页头手机+邮箱：两行都保留，干净结果不丢邮箱', async (
   await expect(page.locator('.ProseMirror')).toContainText('zhang@example.com');
 });
 
+test('检查页单日期写回：2024-11 不截断，画布保留完整年月', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+教育经历
+华中科技大学 · 软件工程 · 本科
+2024-11`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  const date = page.getByPlaceholder('起止时间');
+  await expect(date).toHaveValue('2024-11');
+  await date.fill('2024-11');
+  await date.press('Tab');
+  await expect(date).toHaveValue('2024-11');
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(canvas).toContainText('2024-11');
+});
+
+test('英文 Markdown 要点不提升为分区：Education/Built/Impact 留在当前经历', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+工作经历
+Microsoft
+2024-01 – 2024-12
+* Education
+- Built learning tools
+* Impact`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await expect(page.locator('.imp-result.clean')).toBeVisible();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  await expect(page.locator('.imp-entry')).toHaveCount(1);
+  await expect(page.locator('.imp-block textarea.is-bullet')).toHaveCount(3);
+  await expect(page.locator('.imp-card').filter({ hasText: '教育经历' })).toHaveCount(0);
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(page.locator('.tree-item.section-row')).toHaveCount(2);
+  await expect(page.locator('.tree-label').filter({ hasText: '教育经历' })).toHaveCount(0);
+  await expect(canvas.locator('.fl-entry-head:not(.is-plain)')).toHaveCount(1);
+  await expect(canvas).toContainText('Education');
+  await expect(canvas).toContainText('Built learning tools');
+  await expect(canvas).toContainText('Impact');
+});
+
 test('日期编辑：输入过程不改写，导入后画布保留 2024-10 – 2024-12', async ({ page }) => {
   await enterLibrary(page);
   await page.locator('.lib-import').click();

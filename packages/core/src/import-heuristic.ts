@@ -188,11 +188,11 @@ const keyOf = (text: string) => {
 };
 
 /** 年月内部允许 `-`（2024-01），区间分隔符另含 en dash/波浪/至到 */
-const YM = '(?:19|20)\\d{2}(?:[./年-](?:0?[1-9]|1[0-2])月?(?:[./-](?:0?[1-9]|[12]\\d|3[01]))?)?';
+const YM = '(?:19|20)\\d{2}(?:[./年-](?:1[0-2]|0?[1-9])(?![0-9])月?(?:[./-](?:3[01]|[12]\\d|0?[1-9])(?![0-9]))?)?';
 const EN_MONTH = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
 const EN_DATE = `(?:${EN_MONTH}\\.?\\s+)?(?:19|20)\\d{2}(?:\\s+${EN_MONTH}\\.?)?`;
 const DATE_TOKEN = `(?:${YM}|${EN_DATE})`;
-const DATE_RANGE = new RegExp(`(${DATE_TOKEN})(?![0-9])\\s*(?:[–—\\-~至到]|to)\\s*(${DATE_TOKEN}(?![0-9])|至今|现在|Present|Current|Now)?`, 'i');
+const DATE_RANGE = new RegExp(`(${DATE_TOKEN})(?![0-9])\\s*(?:(?:[–—\\-~至到]|to)\\s*(${DATE_TOKEN}(?![0-9])|至今|现在|Present|Current|Now))?`, 'i');
 
 export function parseDateRangeText(text: string): { start?: string; end?: string; ongoing?: boolean } | null {
   const m = norm(text).match(DATE_RANGE);
@@ -219,7 +219,9 @@ function entryFromLine(text: string): DraftEntry | null {
   if (!clean || VISUAL_BULLET.test(clean)) return null;
   const date = parseDateRangeText(clean);
   const hasSeparator = /[·|｜]/.test(clean);
-  if (!date && !hasSeparator) return null;
+  // 技术栈/字段清单常有多个竖线（Kafka | PostgreSQL | Redis）；没有日期时不据此造条目
+  const pipeCount = (clean.match(/[|｜]/g) ?? []).length;
+  if (!date && (pipeCount > 1 || !hasSeparator)) return null;
   const parts = clean
     .replace(DATE_RANGE, '')
     .split(/[·|｜]/)
@@ -252,6 +254,9 @@ function sectionAliasFor(text: string): { type: string; title: string } | null {
 function sectionHeadingFor(block: ImportBlock, index: number, blocks: ImportBlock[]): { type: string; title: string } | null {
   const text = norm(block.text);
   if (!text) return null;
+  // 来源已确定是 Markdown 要点时，英文别名（Education/Experience）只是正文内容，
+  // 不得把当前要点及其后续成果提升为新区。
+  if (block.kind === 'bullet' || block.marker) return null;
   const alias = sectionAliasFor(text);
   if (alias) return alias;
   // 原文件项目符号行是正文（#133），不能因为“短行 + 下一要点”被提成自定义分区
@@ -263,7 +268,7 @@ function sectionHeadingFor(block: ImportBlock, index: number, blocks: ImportBloc
   // 被误判为顶级分区。粘贴/纯文本仍保留轻量短行启发，但页头前 3 块不参与。
   if (block.source.kind === 'pdf') return null;
   if (index < 3) return null;
-  if (block.kind !== 'bullet' && text.length <= 20 && !/[：:，。；]|的|了|是|在|有/.test(text) && !parseDateRangeText(text) && !/[·|｜]/.test(text)) {
+  if (text.length <= 20 && !/[：:，。；]|的|了|是|在|有/.test(text) && !parseDateRangeText(text) && !/[·|｜]/.test(text)) {
     const next = blocks[index + 1];
     if (next?.kind === 'bullet') return { type: 'custom', title: text };
   }
