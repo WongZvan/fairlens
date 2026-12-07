@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ImportBlock, ImportContext } from './import.js';
-import { heuristicStructurer, parseDateRangeText, structureHeuristic } from './import-heuristic.js';
+import { heuristicStructurer, parseDateInput, parseDateRangeText, structureHeuristic } from './import-heuristic.js';
 
 const ctx = (over: Partial<ImportContext> = {}): ImportContext => ({
   sourcePages: 1,
@@ -149,6 +149,9 @@ describe('启发式结构器：姓名/标题', () => {
     expect(parseDateRangeText('2024-11')).toEqual({ start: '2024-11' });
     expect(parseDateRangeText('2024-11 – 2025-01')).toEqual({ start: '2024-11', end: '2025-01' });
     expect(parseDateRangeText('Jan 2022 – Present')).toEqual({ start: 'Jan 2022', ongoing: true });
+    expect(parseDateRangeText('2022 Jan - Present')).toEqual({ start: '2022 Jan', ongoing: true });
+    expect(parseDateInput('2022 Jan - Present')).toEqual({ start: '2022 Jan', ongoing: true });
+    expect(parseDateInput('Fall 2024 (expected)')).toBeNull();
     expect(parseDateRangeText('2019 – 2022')).toEqual({ start: '2019', end: '2022' });
   });
 
@@ -562,6 +565,36 @@ describe('启发式结构器：codex #133 复核回归', () => {
     expect(project.entries[0]!.role).toBeUndefined();
   });
 
+  it('正文里的年份不是假经历：2024年负责… 留在甲公司正文，成果归属不变', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', '甲公司'),
+      pdf('b3', '2024-01 – 2024-12'),
+      pdf('b4', '2024年负责支付系统迁移并完成零停机发布', { layout: { fontSize: 10, x: 50, y: 700, gap: 0 } }),
+      bullet('b5', '负责监控告警', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(1);
+    expect(exp.entries[0]!.org).toBe('甲公司');
+    expect(exp.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text.includes('2024年负责'))).toBe(true);
+    expect(exp.entries[0]!.bullets.some((b) => b.kind !== 'paragraph' && b.text === '负责监控告警')).toBe(true);
+  });
+
+  it('技术版本号不造经历：v2024.11 / 2024.11.0 留在正文', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', '甲公司'),
+      pdf('b3', '2024-01 – 2024-12'),
+      pdf('b4', '框架 v2024.11 与 2024.11.0 版本', { layout: { fontSize: 10, x: 50, y: 700, gap: 0 } }),
+      bullet('b5', '负责发布', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(1);
+    expect(exp.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text.includes('2024.11'))).toBe(true);
+  });
+
   it('Markdown 英文别名要点不提升为分区：Education/Built/Impact 留在当前经历', () => {
     const blocks: ImportBlock[] = [
       { id: 'b1', text: '工作经历', kind: 'paragraph', source: { kind: 'paste', index: 1 } },
@@ -577,6 +610,24 @@ describe('启发式结构器：codex #133 复核回归', () => {
     expect(exp.entries).toHaveLength(1);
     expect(exp.entries[0]!.org).toBe('Microsoft');
     expect(exp.entries[0]!.bullets.map((b) => b.text)).toEqual(['Education', 'Built learning tools', 'Impact']);
+  });
+
+  it('多竖线真实标题另起经历：GitHub | Software Engineer | Remote', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', '甲公司'),
+      pdf('b3', '2024-01 – 2024-12'),
+      pdf('b4', '上一段正文', { layout: { fontSize: 10, x: 50, y: 700, gap: 0 } }),
+      pdf('b5', 'GitHub | Software Engineer | Remote', { layout: { fontSize: 10, x: 50, y: 684, gap: 16 } }),
+      bullet('b6', '负责开发者体验', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(2);
+    expect(exp.entries[0]!.org).toBe('甲公司');
+    expect(exp.entries[0]!.bullets.some((b) => b.text.includes('上一段正文'))).toBe(true);
+    expect(exp.entries[1]).toMatchObject({ org: 'GitHub', role: 'Software Engineer · Remote' });
+    expect(exp.entries[1]!.bullets[0]!.text).toBe('负责开发者体验');
   });
 
   it('PDF 正文里的多竖线技术栈不造假经历', () => {

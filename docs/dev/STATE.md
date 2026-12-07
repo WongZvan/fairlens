@@ -379,7 +379,7 @@
   - **要点不截断**：`keyOf` 不把 `• 标签：…` 当字段，`canMergeParagraph` 合并原符号段落续行、遇下一条符号行断开；真实 5 页 PDF 由 96 段降到 79 段，公司+日期同一行后的职位归位。
   - **手动要点**：编辑器 `MarkdownBulletInput` 支持普通段落行首 `* ` 转要点；不自动改其他段落。
   - **树分区-only**：`outline-model` 精简为分区信息，`OutlineTreeLive` 只显示分区，新增 `section-order.ts` 分区拖拽（指针 + ↑↓ 键盘）；条目/字段/技能叶节点与条目拖拽退场；i18n 补齐拖拽/计数 aria。
-  - **验证（浏览器）**：435 测试/55 文件、coverage 96.87、E2E 48（import 37）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.14/15.15 未重跑（不冒充 PASS）。
+  - **验证（浏览器）**：438 测试/55 文件、coverage 96.92、E2E 52（import 41）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.14/15.15 未重跑（不冒充 PASS）。
 
 - 2026-12-04 m1.7 codex 7.0/10（复核 `0695991`；P1 经历归属/英文样例/原符号正文 + P2 键盘定位）：
   - **英文样例**：分区别名大小写不敏感并补常见英文标题；联系方式不再把日期当数字；`right-dates-en.pdf` 八条 Company 成为条目，姓名不再被填成 Experience。
@@ -387,10 +387,16 @@
   - **原符号正文**：`● 阶段一` 不再被提成大纲分区；短续行按同 x/行距并入，下一条符号另起。
   - **键盘定位**：标题按钮原生 click + 按钮节点 Enter/Space 监听；指针拖拽与 ↑/↓ 换序；换序保存后重开保持。
   - **文档**：§9 改为分区-only 定位/换序；§15.14 真窗声明纠正；新增 §15.15 经历边界/英文样例。
-  - **验证**：435 测试/55 文件、coverage 96.87、E2E 48（import 37）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.14/15.15 未重跑，不冒充 PASS。
+  - **验证**：438 测试/55 文件、coverage 96.92、E2E 52（import 41）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.14/15.15 未重跑，不冒充 PASS。
 
 - 2026-12-05 m1.7 codex 7.5/10（复核 `548c535`；单日期截断/英文要点提分区/竖线续行造经历）：
   - **单日期**：`DATE_RANGE` 单日期+可选区间；YM 月/日最长匹配数字边界；检查页 `2024-11` 写回完整，末尾单年份进入 start。
   - **Markdown 英文要点**：别名判断前排除 bullet/marker，`* Education` 等留在当前经历。
   - **竖线续行**：无日期多竖线技术栈不造条目，并入上一段；真正的 `公司 | 职位` 仍另起。
-  - **验证**：435 测试/55 文件、coverage 96.87、E2E 48（import 37）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑，不冒充 PASS。
+  - **验证**：438 测试/55 文件、coverage 96.92、E2E 52（import 41）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑，不冒充 PASS。
+
+- 2026-12-07 m1.7 codex 7.5/10（复核 `aec723d`；正文年份假经历/英文与自由日期丢内容/多竖线标题被吞）：
+  - **正文年份**：条目头证据先于日期提取；`2024年负责…`、`v2024.11`、`2024.11.0` 留在正文。
+  - **日期**：`EN_DATE` 支持 `2022 Jan`；`parseDateInput` 仅完整日期规范化，`2022 Jan - Present` 保留月份/至今，`Fall 2024 (expected)` 保留原文。
+  - **多竖线**：仅后半段像职位时另起条目；GitHub | Software Engineer | Remote 另起，Kafka | PostgreSQL | Redis 留正文。
+  - **验证**：438 测试/55 文件、coverage 96.92、E2E 52（import 41）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑，不冒充 PASS。

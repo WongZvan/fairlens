@@ -190,8 +190,8 @@ const keyOf = (text: string) => {
 /** 年月内部允许 `-`（2024-01），区间分隔符另含 en dash/波浪/至到 */
 const YM = '(?:19|20)\\d{2}(?:[./年-](?:1[0-2]|0?[1-9])(?![0-9])月?(?:[./-](?:3[01]|[12]\\d|0?[1-9])(?![0-9]))?)?';
 const EN_MONTH = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
-const EN_DATE = `(?:${EN_MONTH}\\.?\\s+)?(?:19|20)\\d{2}(?:\\s+${EN_MONTH}\\.?)?`;
-const DATE_TOKEN = `(?:${YM}|${EN_DATE})`;
+const EN_DATE = `(?:${EN_MONTH}\\.?\\s+(?:19|20)\\d{2}|(?:19|20)\\d{2}\\s+${EN_MONTH}\\.?)`;
+const DATE_TOKEN = `(?:${EN_DATE}|${YM})`;
 const DATE_RANGE = new RegExp(`(${DATE_TOKEN})(?![0-9])\\s*(?:(?:[–—\\-~至到]|to)\\s*(${DATE_TOKEN}(?![0-9])|至今|现在|Present|Current|Now))?`, 'i');
 
 export function parseDateRangeText(text: string): { start?: string; end?: string; ongoing?: boolean } | null {
@@ -207,6 +207,15 @@ export function parseDateRangeText(text: string): { start?: string; end?: string
   };
 }
 
+/** 检查页日期输入：只有整段文本都是日期（不含 Fall/(expected) 等残文）才规范化 */
+export function parseDateInput(text: string): { start?: string; end?: string; ongoing?: boolean } | null {
+  const parsed = parseDateRangeText(text);
+  if (!parsed) return null;
+  const value = norm(text);
+  const remainder = value.replace(DATE_RANGE, '').trim();
+  return remainder ? null : parsed;
+}
+
 const isDateOnly = (text: string) => {
   const r = parseDateRangeText(text);
   if (!r) return false;
@@ -214,19 +223,42 @@ const isDateOnly = (text: string) => {
 };
 const isYearOnly = (text: string) => /^(?:19|20)\d{2}$/.test(norm(text));
 
+const ROLE_WORDS = /(engineer|manager|lead|intern|remote|specialist|director|analyst|consultant|architect|designer|software|产品|开发|运营|实习|经理|工程师|架构师|设计师|分析师|顾问|主管|总监|专员|远程)/i;
+
+function looksLikeRolePart(part: string): boolean {
+  return /\s/.test(part.trim()) || ROLE_WORDS.test(part);
+}
+
+/** 无分隔符的「公司/项目 + 日期」：日期前后要有条目头证据，正文年份/版本号不算 */
+function hasEntryDateEvidence(clean: string, match: RegExpMatchArray | null): boolean {
+  if (!match || match.index === undefined) return false;
+  const before = clean.slice(0, match.index).trim();
+  const after = clean.slice(match.index + match[0].length).trim();
+  if (!before || before.length > 30 || /[，。；！？]/.test(before)) return false;
+  if (/^(?:v|版本|version)/i.test(before)) return false;
+  if (/[A-Za-z0-9._/]$/.test(clean.slice(0, match.index))) return false;
+  if (after && !/^[）)\s]*$/.test(after)) return false;
+  return true;
+}
+
 function entryFromLine(text: string): DraftEntry | null {
   const clean = norm(text);
   if (!clean || VISUAL_BULLET.test(clean)) return null;
   const date = parseDateRangeText(clean);
+  const dateMatch = clean.match(DATE_RANGE);
   const hasSeparator = /[·|｜]/.test(clean);
-  // 技术栈/字段清单常有多个竖线（Kafka | PostgreSQL | Redis）；没有日期时不据此造条目
   const pipeCount = (clean.match(/[|｜]/g) ?? []).length;
-  if (!date && (pipeCount > 1 || !hasSeparator)) return null;
   const parts = clean
     .replace(DATE_RANGE, '')
     .split(/[·|｜]/)
     .map((p) => norm(p))
     .filter(Boolean);
+  if (!date && !hasSeparator) return null;
+  // 技术栈/字段清单常有多个竖线；只有后半段像职位（多词或职位词）才当公司|职位标题
+  if (!date && pipeCount > 1 && !parts.slice(1).some(looksLikeRolePart)) return null;
+  // 正文里的年份/版本号（2024年负责…、v2024.11、Fall 2024 (expected)）没有条目头证据
+  if (date && !hasSeparator && !hasEntryDateEvidence(clean, dateMatch)) return null;
+  if (!parts.length) return null;
   if (!parts.length) return null;
   const org = parts[0];
   const role = parts.slice(1).join(' · ') || undefined;

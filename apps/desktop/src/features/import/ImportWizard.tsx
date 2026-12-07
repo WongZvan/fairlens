@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Check, FileUp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { heuristicStructurer, parseDateRangeText, type DraftEntry, type ImportDraft, type ImportIssue, type ImportParseResult } from '@fairlens/core';
+import { heuristicStructurer, parseDateInput, type DraftEntry, type ImportDraft, type ImportIssue, type ImportParseResult } from '@fairlens/core';
 import { ConfirmDialog } from '../../app/ConfirmDialog.js';
 import { Overlay } from '../../app/Overlay.js';
 import { toast } from '../../app/Toast.js';
@@ -29,7 +29,7 @@ function dateDisplay(entry: DraftEntry): string {
 
 /** 提交时解析日期文本；识不出年月则按自由文本保留（#122 日期为自由字符串） */
 function applyDateInput(entry: DraftEntry, text: string): void {
-  const parsed = parseDateRangeText(text);
+  const parsed = parseDateInput(text);
   if (parsed) {
     entry.start = parsed.start;
     entry.end = parsed.end;

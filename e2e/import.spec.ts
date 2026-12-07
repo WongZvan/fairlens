@@ -460,6 +460,91 @@ test('日期编辑：输入过程不改写，导入后画布保留 2024-10 – 2
   await expect(page.locator('.ProseMirror')).toContainText('2024-12');
 });
 
+test('检查页日期改写：2022 Jan - Present 完整写回并保留至今状态', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+工作经历
+甲公司
+2024-01 – 2024-06
+* 负责交付`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  const date = page.getByPlaceholder('起止时间');
+  await date.fill('2022 Jan - Present');
+  await date.press('Tab');
+  // 输入框保留用户原文；导入后的画布才用规范化日期
+  await expect(date).toHaveValue('2022 Jan - Present');
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(canvas.locator('.fl-entry-head:not(.is-plain)')).toHaveCount(1);
+  await expect(canvas).toContainText('2022 Jan');
+  await expect(canvas).toContainText('至今');
+});
+
+test('检查页自由日期：Fall 2024 (expected) 无法完整解析时保留原文', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+教育经历
+华中科技大学 · 软件工程 · 本科
+2024-01 – 2024-06`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  const date = page.getByPlaceholder('起止时间');
+  await date.fill('Fall 2024 (expected)');
+  await date.press('Tab');
+  await expect(date).toHaveValue('Fall 2024 (expected)');
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  await expect(page.locator('.ProseMirror')).toContainText('Fall 2024 (expected)');
+});
+
+test('正文年份不造经历：2024年负责… 留在甲公司正文', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+工作经历
+甲公司
+2024-01 – 2024-12
+2024年负责支付系统迁移并完成零停机发布
+* 负责监控告警`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  await expect(page.locator('.imp-entry')).toHaveCount(1);
+  await expect(page.locator('.imp-entry-head input').nth(0)).toHaveValue('甲公司');
+  const values = await page.locator('.imp-block textarea').evaluateAll((els) =>
+    els.map((e) => (e as HTMLTextAreaElement).value),
+  );
+  expect(values.some((v) => v.includes('2024年负责支付系统迁移'))).toBe(true);
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(canvas.locator('.fl-entry-head:not(.is-plain)')).toHaveCount(1);
+  await expect(canvas).toContainText('2024年负责支付系统迁移');
+});
+
+test('多竖线：真实标题另起经历，技术栈留在正文', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+工作经历
+甲公司
+2024-01 – 2024-12
+一段正文
+GitHub | Software Engineer | Remote
+* 负责开发者体验
+Kafka | PostgreSQL | Redis | Milvus | Elasticsearch
+* 负责监控告警`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  await expect(page.locator('.imp-entry')).toHaveCount(2);
+  await expect(page.locator('.imp-entry-head').nth(1).locator('input').nth(0)).toHaveValue('GitHub');
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(canvas.locator('.fl-entry-head:not(.is-plain)')).toHaveCount(2);
+  await expect(canvas).toContainText('GitHub');
+  await expect(canvas).toContainText('Kafka | PostgreSQL | Redis');
+});
+
 test('来源页有内容：返回先确认，取消不丢输入', async ({ page }) => {
   await enterLibrary(page);
   await page.locator('.lib-import').click();
