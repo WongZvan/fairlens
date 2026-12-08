@@ -406,3 +406,9 @@
   - **技术栈**：多竖线仅在有职位词时当标题；Apache Kafka | SQL Server | Redis 留正文，GitHub | Software Engineer | Remote 另起。
   - **日期限定词**：自动导入保留 `(part-time)`/`(expected)`，单日期/非 ongoing 区间进 start、区间进 end。
   - **验证**：441 测试/55 文件、coverage 96.94、E2E 53（import 42）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑，不冒充 PASS。
+
+- 2026-12-08 m1.7 codex 7.0/10 第二轮（复核 `5419980`；公司括号/职位标题/句末年份）：
+  - **公司括号**：日期限定词只取紧随日期的括号，`Microsoft (China)` 保留，日期不再变成 `2022 (China)`。
+  - **职位标题**：`Etsy | Frontend Developer | London` 因 developer 职位词另起，成果归属 Etsy；`Apache Kafka | SQL Server | Redis` 仍留正文。
+  - **句末年份**：`Led rollout … in 2024` 先判标题证据/停用词，保留正文，不造假经历。
+  - **验证**：444 测试/55 文件、coverage 96.95、E2E 54（import 43）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑，不冒充 PASS。

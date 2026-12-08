@@ -565,6 +565,56 @@ describe('启发式结构器：codex #133 复核回归', () => {
     expect(project.entries[0]!.role).toBeUndefined();
   });
 
+  it('公司括号不丢：Microsoft (China) | Software Engineer（同行日期限定词只进日期）', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Microsoft (China) | Software Engineer'),
+      bullet('b3', '负责平台交付', { marker: '*' }),
+      pdf('b4', 'Microsoft (China) | Software Engineer | 2022 – Present (part-time)'),
+      bullet('b5', '负责支付网络', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(2);
+    expect(exp.entries[0]).toMatchObject({ org: 'Microsoft (China)', role: 'Software Engineer' });
+    expect(exp.entries[1]).toMatchObject({ org: 'Microsoft (China)', role: 'Software Engineer', start: '2022 (part-time)', ongoing: true });
+    expect(exp.entries[1]!.role).not.toContain('part-time');
+  });
+
+  it('常见职位标题另起经历：Etsy | Frontend Developer | London', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Acme'),
+      pdf('b3', '2024-01 – 2024-12'),
+      bullet('b4', '负责 Acme 交付', { marker: '*' }),
+      pdf('b5', 'Etsy | Frontend Developer | London'),
+      bullet('b6', 'Rebuilt checkout', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(2);
+    expect(exp.entries[1]).toMatchObject({ org: 'Etsy', role: 'Frontend Developer · London' });
+    expect(exp.entries[1]!.bullets[0]!.text).toBe('Rebuilt checkout');
+    expect(exp.entries[0]!.bullets.some((b) => b.text.includes('Rebuilt checkout'))).toBe(false);
+  });
+
+  it('句末年份正文不造经历：Led rollout … in 2024', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Acme'),
+      pdf('b3', '2024-01 – 2024-12'),
+      bullet('b4', '负责 Acme 交付', { marker: '*' }),
+      pdf('b5', 'Led rollout of the cloud migration and trained three support teams in 2024'),
+      bullet('b6', '负责监控告警', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(1);
+    expect(exp.entries[0]!.org).toBe('Acme');
+    expect(exp.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text.includes('Led rollout'))).toBe(true);
+    expect(exp.entries[0]!.bullets.some((b) => b.kind !== 'paragraph' && b.text === '负责监控告警')).toBe(true);
+  });
+
   it('Visa / International Business Machines：正常公司名仍各自成条目', () => {
     const blocks = [
       pdf('b1', '工作经历'),

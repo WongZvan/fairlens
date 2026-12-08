@@ -128,6 +128,42 @@ International Business Machines 2020 - 2022
   await expect(canvas).toContainText('企业服务');
 });
 
+test('组合回归：公司括号/日期限定词/相邻经历/技术栈/句末年份各归其位', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+工作经历
+Microsoft (China) | Software Engineer | 2022 – Present (part-time)
+* Built platform
+Etsy | Frontend Developer | London
+* Rebuilt checkout
+Apache Kafka | SQL Server | Redis
+* monitored
+Led rollout of the cloud migration and trained three support teams in 2024
+* trained support`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  await expect(page.locator('.imp-entry')).toHaveCount(2);
+  const heads = page.locator('.imp-entry-head');
+  await expect(heads.nth(0).locator('input').nth(0)).toHaveValue('Microsoft (China)');
+  await expect(heads.nth(0).locator('input').nth(1)).toHaveValue('Software Engineer');
+  await expect(heads.nth(0).locator('input').nth(2)).toHaveValue('2022 (part-time) – 至今');
+  await expect(heads.nth(1).locator('input').nth(0)).toHaveValue('Etsy');
+  await expect(heads.nth(1).locator('input').nth(1)).toHaveValue('Frontend Developer · London');
+  const values = await page.locator('.imp-block textarea').evaluateAll((els) =>
+    els.map((e) => (e as HTMLTextAreaElement).value),
+  );
+  expect(values.some((v) => v.includes('Apache Kafka | SQL Server | Redis'))).toBe(true);
+  expect(values.some((v) => v.includes('Led rollout of the cloud migration'))).toBe(true);
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(canvas.locator('.fl-entry-head:not(.is-plain)')).toHaveCount(2);
+  await expect(canvas).toContainText('Microsoft (China)');
+  await expect(canvas).toContainText('Etsy');
+  await expect(canvas).toContainText('Apache Kafka | SQL Server | Redis');
+  await expect(canvas).toContainText('Led rollout of the cloud migration');
+});
+
 test('自动导入保留日期限定词：part-time / expected 从原文到画布', async ({ page }) => {
   await enterLibrary(page);
   await page.locator('.lib-import').click();

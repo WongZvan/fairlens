@@ -223,11 +223,15 @@ const isDateOnly = (text: string) => {
 };
 const isYearOnly = (text: string) => /^(?:19|20)\d{2}$/.test(norm(text));
 
-const DATE_NOTE_RE = /(?:\([^)]*\)|（[^）]*）)/g;
-
 /** 日期限定词（part-time / expected 等），自动导入随日期保留 */
-function dateNoteOf(text: string): string {
-  return norm(text).match(DATE_NOTE_RE)?.[0] ?? '';
+function dateNoteOf(text: string, match?: RegExpMatchArray | null): string {
+  const dateMatch = match ?? norm(text).match(DATE_RANGE);
+  if (!dateMatch || dateMatch.index === undefined) return '';
+  const after = norm(text).slice(dateMatch.index + dateMatch[0].length).trimStart();
+  const close = after.startsWith('(') ? ')' : after.startsWith('（') ? '）' : '';
+  if (!close) return '';
+  const end = after.indexOf(close);
+  return end >= 0 ? after.slice(0, end + 1) : '';
 }
 
 function appendDateNote(value: string | undefined, note: string): string | undefined {
@@ -235,7 +239,7 @@ function appendDateNote(value: string | undefined, note: string): string | undef
   return value ? `${value} ${note}` : note;
 }
 
-const ROLE_WORDS = /(engineer|manager|lead|intern|remote|specialist|director|analyst|consultant|architect|designer|software|scientist|researcher|associate|officer|coordinator|representative|recruiter|ceo|cto|cfo|产品|开发|运营|实习|经理|工程师|架构师|设计师|分析师|顾问|主管|总监|专员|远程)/i;
+const ROLE_WORDS = /(engineer|manager|lead|intern|remote|specialist|director|analyst|consultant|architect|designer|software|developer|scientist|researcher|associate|officer|coordinator|representative|recruiter|ceo|cto|cfo|产品|开发|运营|实习|经理|工程师|架构师|设计师|分析师|顾问|主管|总监|专员|远程)/i;
 
 function looksLikeRolePart(part: string): boolean {
   return ROLE_WORDS.test(part);
@@ -247,6 +251,9 @@ function hasEntryDateEvidence(clean: string, match: RegExpMatchArray | null): bo
   const before = clean.slice(0, match.index).trim();
   const after = clean.slice(match.index + match[0].length).trim();
   if (!before || before.length > 80 || /[，。；！？]/.test(before)) return false;
+  if (/^(?:Led|Built|Managed|Developed|Responsible|Created|Designed|Implemented|Delivered|Trained|Supported|Owned|Improved|Reduced|Increased|Collaborated|Partnered)\b/i.test(before)) return false;
+  const stopWords = (before.match(/\b(?:the|of|and|to|in|for|with|on|by|a|an|at)\b/gi) ?? []).length;
+  if (stopWords > 2) return false;
   if (/^(?:v[0-9]|版本|version\b)/i.test(before)) return false;
   if (/[A-Za-z0-9._/]$/.test(clean.slice(0, match.index))) return false;
   if (after && !/^[）)\s]*$/.test(after)) return false;
@@ -258,7 +265,7 @@ function entryFromLine(text: string): DraftEntry | null {
   if (!clean || VISUAL_BULLET.test(clean)) return null;
   const date = parseDateRangeText(clean);
   const dateMatch = clean.match(DATE_RANGE);
-  const dateNote = dateNoteOf(clean);
+  const dateNote = dateNoteOf(clean, dateMatch);
   const hasSeparator = /[·|｜]/.test(clean);
   const pipeCount = (clean.match(/[|｜]/g) ?? []).length;
   const parts = clean
