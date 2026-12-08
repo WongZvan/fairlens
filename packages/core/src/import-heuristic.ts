@@ -223,10 +223,22 @@ const isDateOnly = (text: string) => {
 };
 const isYearOnly = (text: string) => /^(?:19|20)\d{2}$/.test(norm(text));
 
-const ROLE_WORDS = /(engineer|manager|lead|intern|remote|specialist|director|analyst|consultant|architect|designer|software|产品|开发|运营|实习|经理|工程师|架构师|设计师|分析师|顾问|主管|总监|专员|远程)/i;
+const DATE_NOTE_RE = /(?:\([^)]*\)|（[^）]*）)/g;
+
+/** 日期限定词（part-time / expected 等），自动导入随日期保留 */
+function dateNoteOf(text: string): string {
+  return norm(text).match(DATE_NOTE_RE)?.[0] ?? '';
+}
+
+function appendDateNote(value: string | undefined, note: string): string | undefined {
+  if (!note) return value;
+  return value ? `${value} ${note}` : note;
+}
+
+const ROLE_WORDS = /(engineer|manager|lead|intern|remote|specialist|director|analyst|consultant|architect|designer|software|scientist|researcher|associate|officer|coordinator|representative|recruiter|ceo|cto|cfo|产品|开发|运营|实习|经理|工程师|架构师|设计师|分析师|顾问|主管|总监|专员|远程)/i;
 
 function looksLikeRolePart(part: string): boolean {
-  return /\s/.test(part.trim()) || ROLE_WORDS.test(part);
+  return ROLE_WORDS.test(part);
 }
 
 /** 无分隔符的「公司/项目 + 日期」：日期前后要有条目头证据，正文年份/版本号不算 */
@@ -234,8 +246,8 @@ function hasEntryDateEvidence(clean: string, match: RegExpMatchArray | null): bo
   if (!match || match.index === undefined) return false;
   const before = clean.slice(0, match.index).trim();
   const after = clean.slice(match.index + match[0].length).trim();
-  if (!before || before.length > 30 || /[，。；！？]/.test(before)) return false;
-  if (/^(?:v|版本|version)/i.test(before)) return false;
+  if (!before || before.length > 80 || /[，。；！？]/.test(before)) return false;
+  if (/^(?:v[0-9]|版本|version\b)/i.test(before)) return false;
   if (/[A-Za-z0-9._/]$/.test(clean.slice(0, match.index))) return false;
   if (after && !/^[）)\s]*$/.test(after)) return false;
   return true;
@@ -246,10 +258,12 @@ function entryFromLine(text: string): DraftEntry | null {
   if (!clean || VISUAL_BULLET.test(clean)) return null;
   const date = parseDateRangeText(clean);
   const dateMatch = clean.match(DATE_RANGE);
+  const dateNote = dateNoteOf(clean);
   const hasSeparator = /[·|｜]/.test(clean);
   const pipeCount = (clean.match(/[|｜]/g) ?? []).length;
   const parts = clean
     .replace(DATE_RANGE, '')
+    .replace(dateNote, '')
     .split(/[·|｜]/)
     .map((p) => norm(p))
     .filter(Boolean);
@@ -266,8 +280,8 @@ function entryFromLine(text: string): DraftEntry | null {
     id: '',
     ...(org ? { org } : {}),
     ...(role ? { role } : {}),
-    ...(date?.start ? { start: date.start } : {}),
-    ...(date?.end ? { end: date.end } : {}),
+    ...(date?.start ? { start: date.ongoing || !date.end ? appendDateNote(date.start, dateNote) : date.start } : {}),
+    ...(date?.end ? { end: appendDateNote(date.end, dateNote) } : {}),
     ...(date?.ongoing ? { ongoing: true } : {}),
     bullets: [],
   };
@@ -460,8 +474,9 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
       bullets: [],
     };
     const d = date ? parseDateRangeText(date.text) : null;
-    if (d?.start) entry.start = d.start;
-    if (d?.end) entry.end = d.end;
+    const note = date ? dateNoteOf(date.text) : '';
+    if (d?.start) entry.start = d.ongoing || !d.end ? appendDateNote(d.start, note) : d.start;
+    if (d?.end) entry.end = appendDateNote(d.end, note);
     if (d?.ongoing) entry.ongoing = true;
     section.entries.push(entry);
     current = entry;
@@ -544,8 +559,9 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
         builder.setDest([block.id], section.title);
       } else if (current) {
         const d = parseDateRangeText(text);
-        if (d?.start) current.start = d.start;
-        if (d?.end) current.end = d.end;
+        const note = dateNoteOf(text);
+        if (d?.start) current.start = d.ongoing || !d.end ? appendDateNote(d.start, note) : d.start;
+        if (d?.end) current.end = appendDateNote(d.end, note);
         if (d?.ongoing) current.ongoing = true;
         builder.setDest([block.id], section.title);
       } else {

@@ -97,7 +97,7 @@ test('Markdown 列表才生成要点：原文件 • 段落保留符号，正文
   await expect(canvas.locator('li[data-kind="paragraph"]').filter({ hasText: '• 原文件项目符号段落' })).toHaveCount(0);
 });
 
-test('无后缀公司名 + 日期：各成条目，第二家公司不被填成第一家职位', async ({ page }) => {
+test('无后缀/长公司名 + 日期：各成条目，不被填成上一家职位', async ({ page }) => {
   await enterLibrary(page);
   await page.locator('.lib-import').click();
   await page.fill('#imp-paste-text', `张三
@@ -105,23 +105,52 @@ test('无后缀公司名 + 日期：各成条目，第二家公司不被填成�
 Microsoft
 2020-01 – 2022-01
 * 平台交付
-GitHub
-2022-02 – 2024-02
-* 开发者体验`);
+Visa 2022 - Present
+* 支付网络
+International Business Machines 2020 - 2022
+* 企业服务`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
   await page.getByRole('button', { name: '先检查内容' }).click();
-  await expect(page.locator('.imp-entry')).toHaveCount(2);
+  await expect(page.locator('.imp-entry')).toHaveCount(3);
   const heads = page.locator('.imp-entry-head');
   await expect(heads.nth(0).locator('input').nth(0)).toHaveValue('Microsoft');
   await expect(heads.nth(0).locator('input').nth(1)).toHaveValue('');
   await expect(heads.nth(0).locator('input').nth(2)).toHaveValue('2020-01 – 2022-01');
-  await expect(heads.nth(1).locator('input').nth(0)).toHaveValue('GitHub');
-  await expect(heads.nth(1).locator('input').nth(2)).toHaveValue('2022-02 – 2024-02');
+  await expect(heads.nth(1).locator('input').nth(0)).toHaveValue('Visa');
+  await expect(heads.nth(1).locator('input').nth(2)).toHaveValue('2022 – 至今');
+  await expect(heads.nth(2).locator('input').nth(0)).toHaveValue('International Business Machines');
+  await expect(heads.nth(2).locator('input').nth(2)).toHaveValue('2020 – 2022');
   await page.getByRole('button', { name: '导入并打开' }).click();
   const canvas = page.locator('.ProseMirror');
-  await expect(canvas.locator('.fl-entry-head:not(.is-plain)')).toHaveCount(2);
+  await expect(canvas.locator('.fl-entry-head:not(.is-plain)')).toHaveCount(3);
   await expect(canvas).toContainText('平台交付');
-  await expect(canvas).toContainText('开发者体验');
+  await expect(canvas).toContainText('支付网络');
+  await expect(canvas).toContainText('企业服务');
+});
+
+test('自动导入保留日期限定词：part-time / expected 从原文到画布', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+工作经历
+GitHub
+2022 Jan – Present (part-time)
+* 负责开发者体验
+甲公司
+2024 (expected)
+* 负责平台交付`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  await expect(page.locator('.imp-entry')).toHaveCount(2);
+  const dates = await page.getByPlaceholder('起止时间').evaluateAll((els) =>
+    els.map((e) => (e as HTMLInputElement).value),
+  );
+  expect(dates.some((v) => v.includes('(part-time)'))).toBe(true);
+  expect(dates.some((v) => v.includes('(expected)'))).toBe(true);
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(canvas).toContainText('(part-time)');
+  await expect(canvas).toContainText('(expected)');
 });
 
 test('大纲树只显示分区：无条目/字段叶节点，分区行可拖拽换序', async ({ page }) => {
@@ -532,7 +561,7 @@ test('多竖线：真实标题另起经历，技术栈留在正文', async ({ pa
 一段正文
 GitHub | Software Engineer | Remote
 * 负责开发者体验
-Kafka | PostgreSQL | Redis | Milvus | Elasticsearch
+Apache Kafka | SQL Server | Redis
 * 负责监控告警`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
   await page.getByRole('button', { name: '先检查内容' }).click();
@@ -542,7 +571,7 @@ Kafka | PostgreSQL | Redis | Milvus | Elasticsearch
   const canvas = page.locator('.ProseMirror');
   await expect(canvas.locator('.fl-entry-head:not(.is-plain)')).toHaveCount(2);
   await expect(canvas).toContainText('GitHub');
-  await expect(canvas).toContainText('Kafka | PostgreSQL | Redis');
+  await expect(canvas).toContainText('Apache Kafka | SQL Server | Redis');
 });
 
 test('来源页有内容：返回先确认，取消不丢输入', async ({ page }) => {

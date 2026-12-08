@@ -565,6 +565,45 @@ describe('启发式结构器：codex #133 复核回归', () => {
     expect(project.entries[0]!.role).toBeUndefined();
   });
 
+  it('Visa / International Business Machines：正常公司名仍各自成条目', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Microsoft 2020-01 – 2022-01'),
+      bullet('b3', '负责平台交付', { marker: '*' }),
+      pdf('b4', 'Visa 2022 - Present'),
+      bullet('b5', '负责支付网络', { marker: '*' }),
+      pdf('b6', 'International Business Machines 2020 - 2022'),
+      bullet('b7', '负责企业服务', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries.map((e) => [e.org, e.start, e.end, e.ongoing])).toEqual([
+      ['Microsoft', '2020-01', '2022-01', undefined],
+      ['Visa', '2022', undefined, true],
+      ['International Business Machines', '2020', '2022', undefined],
+    ]);
+    expect(exp.entries[1]!.bullets[0]!.text).toBe('负责支付网络');
+    expect(exp.entries[2]!.bullets[0]!.text).toBe('负责企业服务');
+  });
+
+  it('日期限定词随自动导入保留：2022 Jan – Present (part-time) / 2024 (expected)', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'GitHub'),
+      pdf('b3', '2022 Jan – Present (part-time)'),
+      bullet('b4', '负责开发者体验', { marker: '*' }),
+      pdf('b5', '甲公司'),
+      pdf('b6', '2024 (expected)'),
+      bullet('b7', '负责平台交付', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries[0]).toMatchObject({ org: 'GitHub', start: '2022 Jan (part-time)', ongoing: true });
+    expect(exp.entries[1]).toMatchObject({ org: '甲公司', start: '2024 (expected)' });
+    expect(exp.entries[0]!.bullets[0]!.text).toBe('负责开发者体验');
+    expect(exp.entries[1]!.bullets[0]!.text).toBe('负责平台交付');
+  });
+
   it('正文里的年份不是假经历：2024年负责… 留在甲公司正文，成果归属不变', () => {
     const blocks = [
       pdf('b1', '工作经历'),
@@ -610,6 +649,22 @@ describe('启发式结构器：codex #133 复核回归', () => {
     expect(exp.entries).toHaveLength(1);
     expect(exp.entries[0]!.org).toBe('Microsoft');
     expect(exp.entries[0]!.bullets.map((b) => b.text)).toEqual(['Education', 'Built learning tools', 'Impact']);
+  });
+
+  it('Apache Kafka | SQL Server | Redis：多词技术栈仍是正文', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', '甲公司'),
+      pdf('b3', '2024-01 – 2024-12'),
+      pdf('b4', '负责交易链路稳定性，', { layout: { fontSize: 10, x: 50, y: 700, gap: 0 } }),
+      pdf('b5', 'Apache Kafka | SQL Server | Redis', { layout: { fontSize: 10, x: 50, y: 684, gap: 16 } }),
+      bullet('b6', '负责监控告警', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(1);
+    expect(exp.entries[0]!.org).toBe('甲公司');
+    expect(exp.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text.includes('Apache Kafka | SQL Server | Redis'))).toBe(true);
   });
 
   it('多竖线真实标题另起经历：GitHub | Software Engineer | Remote', () => {
