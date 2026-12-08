@@ -615,6 +615,42 @@ describe('启发式结构器：codex #133 复核回归', () => {
     expect(exp.entries[0]!.bullets.some((b) => b.kind !== 'paragraph' && b.text === '负责监控告警')).toBe(true);
   });
 
+  it('带 the/of/and 的完整机构名 + 日期区间：仍成经历，不与句末年份正文混淆', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Acme'),
+      pdf('b3', '2024-01 – 2024-12'),
+      bullet('b4', '负责 Acme 交付', { marker: '*' }),
+      pdf('b5', 'The Department of Health and Social Care 2020 – 2023'),
+      bullet('b6', '负责公共健康项目', { marker: '*' }),
+      pdf('b7', 'Led rollout of the cloud migration and trained three support teams in 2024'),
+      bullet('b8', '负责监控告警', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries.map((e) => e.org)).toEqual(['Acme', 'The Department of Health and Social Care']);
+    expect(exp.entries[1]!.bullets[0]!.text).toBe('负责公共健康项目');
+    expect(exp.entries).toHaveLength(2);
+    const allParagraphs = exp.entries.flatMap((e) => e.bullets.filter((b) => b.kind === 'paragraph'));
+    expect(allParagraphs.some((b) => b.text.includes('Led rollout'))).toBe(true);
+  });
+
+  it('Developer 出现在技术名里：Docker | Chrome Developer Tools | Redis 仍留正文', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Acme'),
+      pdf('b3', '2024-01 – 2024-12'),
+      pdf('b4', '负责交付', { layout: { fontSize: 10, x: 50, y: 700, gap: 0 } }),
+      pdf('b5', 'Docker | Chrome Developer Tools | Redis', { layout: { fontSize: 10, x: 50, y: 684, gap: 16 } }),
+      bullet('b6', '负责监控告警', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(1);
+    expect(exp.entries[0]!.org).toBe('Acme');
+    expect(exp.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text.includes('Docker | Chrome Developer Tools | Redis'))).toBe(true);
+  });
+
   it('Visa / International Business Machines：正常公司名仍各自成条目', () => {
     const blocks = [
       pdf('b1', '工作经历'),
@@ -636,7 +672,7 @@ describe('启发式结构器：codex #133 复核回归', () => {
     expect(exp.entries[2]!.bullets[0]!.text).toBe('负责企业服务');
   });
 
-  it('日期限定词随自动导入保留：2022 Jan – Present (part-time) / 2024 (expected)', () => {
+  it('日期限定词随自动导入保留：前缀/后缀/2024 (expected)', () => {
     const blocks = [
       pdf('b1', '工作经历'),
       pdf('b2', 'GitHub'),
@@ -645,11 +681,15 @@ describe('启发式结构器：codex #133 复核回归', () => {
       pdf('b5', '甲公司'),
       pdf('b6', '2024 (expected)'),
       bullet('b7', '负责平台交付', { marker: '*' }),
+      pdf('b8', 'Etsy'),
+      pdf('b9', '(part-time) 2020 - 2022'),
+      bullet('b10', '负责 checkout', { marker: '*' }),
     ];
     const draft = structureHeuristic(blocks, ctx());
     const exp = draft.sections.find((s) => s.type === 'experience')!;
     expect(exp.entries[0]).toMatchObject({ org: 'GitHub', start: '2022 Jan (part-time)', ongoing: true });
     expect(exp.entries[1]).toMatchObject({ org: '甲公司', start: '2024 (expected)' });
+    expect(exp.entries[2]).toMatchObject({ org: 'Etsy', start: '(part-time) 2020', end: '2022' });
     expect(exp.entries[0]!.bullets[0]!.text).toBe('负责开发者体验');
     expect(exp.entries[1]!.bullets[0]!.text).toBe('负责平台交付');
   });

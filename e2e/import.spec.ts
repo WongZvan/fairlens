@@ -189,6 +189,45 @@ GitHub
   await expect(canvas).toContainText('(expected)');
 });
 
+test('组合回归 2：连接词机构名/Developer 技术栈/前置日期限定词', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+工作经历
+Acme
+2024-01 – 2024-12
+* 负责 Acme 交付
+The Department of Health and Social Care 2020 – 2023
+* 负责公共健康项目
+Docker | Chrome Developer Tools | Redis
+* 负责监控告警
+Etsy | Frontend Developer | London
+(part-time) 2020 - 2022
+* 负责 checkout
+Led rollout of the cloud migration and trained three support teams in 2024`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  await expect(page.locator('.imp-entry')).toHaveCount(3);
+  const heads = page.locator('.imp-entry-head');
+  await expect(heads.nth(0).locator('input').nth(0)).toHaveValue('Acme');
+  await expect(heads.nth(1).locator('input').nth(0)).toHaveValue('The Department of Health and Social Care');
+  await expect(heads.nth(1).locator('input').nth(2)).toHaveValue('2020 – 2023');
+  await expect(heads.nth(2).locator('input').nth(0)).toHaveValue('Etsy');
+  await expect(heads.nth(2).locator('input').nth(2)).toHaveValue('(part-time) 2020 – 2022');
+  const values = await page.locator('.imp-block textarea').evaluateAll((els) =>
+    els.map((e) => (e as HTMLTextAreaElement).value),
+  );
+  expect(values.some((v) => v.includes('Docker | Chrome Developer Tools | Redis'))).toBe(true);
+  expect(values.some((v) => v.includes('Led rollout of the cloud migration'))).toBe(true);
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(canvas.locator('.fl-entry-head:not(.is-plain)')).toHaveCount(3);
+  await expect(canvas).toContainText('The Department of Health and Social Care');
+  await expect(canvas).toContainText('(part-time)');
+  await expect(canvas).toContainText('Docker | Chrome Developer Tools | Redis');
+  await expect(canvas).toContainText('Led rollout of the cloud migration');
+});
+
 test('大纲树只显示分区：无条目/字段叶节点，分区行可拖拽换序', async ({ page }) => {
   await enterLibrary(page);
   await page.locator('.lib-import').click();

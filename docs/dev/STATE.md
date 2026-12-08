@@ -412,3 +412,9 @@
   - **职位标题**：`Etsy | Frontend Developer | London` 因 developer 职位词另起，成果归属 Etsy；`Apache Kafka | SQL Server | Redis` 仍留正文。
   - **句末年份**：`Led rollout … in 2024` 先判标题证据/停用词，保留正文，不造假经历。
   - **验证**：444 测试/55 文件、coverage 96.95、E2E 54（import 43）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑，不冒充 PASS。
+
+- 2026-12-08 m1.7 codex 7.0/10 第三轮（复核 `67978fc`；连接词机构名/Developer 技术栈/前置日期限定词）：
+  - **机构名**：完整日期区间可抵消连接词停用词限制，The Department of Health and Social Care 2020 – 2023 成条。
+  - **技术栈**：TECH_WORDS 排除 Developer Tools/Server 等技术词，Docker | Chrome Developer Tools | Redis 留正文；Etsy | Frontend Developer | London 仍另起。
+  - **前置限定词**：日期行 `(part-time) 2020 - 2022` 的括号限定词前置保留，不与后缀混用。
+  - **验证**：446 测试/55 文件、coverage 96.99、E2E 55（import 44）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑，不冒充 PASS。

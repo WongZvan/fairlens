@@ -224,14 +224,27 @@ const isDateOnly = (text: string) => {
 const isYearOnly = (text: string) => /^(?:19|20)\d{2}$/.test(norm(text));
 
 /** 日期限定词（part-time / expected 等），自动导入随日期保留 */
-function dateNoteOf(text: string, match?: RegExpMatchArray | null): string {
-  const dateMatch = match ?? norm(text).match(DATE_RANGE);
-  if (!dateMatch || dateMatch.index === undefined) return '';
-  const after = norm(text).slice(dateMatch.index + dateMatch[0].length).trimStart();
+interface DateNoteInfo { note: string; prefix: boolean }
+
+function dateNoteInfo(text: string, match?: RegExpMatchArray | null, allowPrefix = false): DateNoteInfo {
+  const value = norm(text);
+  const dateMatch = match ?? value.match(DATE_RANGE);
+  if (!dateMatch || dateMatch.index === undefined) return { note: '', prefix: false };
+  const after = value.slice(dateMatch.index + dateMatch[0].length).trimStart();
   const close = after.startsWith('(') ? ')' : after.startsWith('（') ? '）' : '';
-  if (!close) return '';
-  const end = after.indexOf(close);
-  return end >= 0 ? after.slice(0, end + 1) : '';
+  if (close) {
+    const end = after.indexOf(close);
+    if (end >= 0) return { note: after.slice(0, end + 1), prefix: false };
+  }
+  if (allowPrefix) {
+    const before = value.slice(0, dateMatch.index).trimEnd();
+    const open = before.endsWith(')') ? '(' : before.endsWith('）') ? '（' : '';
+    if (open) {
+      const start = before.lastIndexOf(open);
+      if (start >= 0) return { note: before.slice(start), prefix: true };
+    }
+  }
+  return { note: '', prefix: false };
 }
 
 function appendDateNote(value: string | undefined, note: string): string | undefined {
@@ -239,21 +252,27 @@ function appendDateNote(value: string | undefined, note: string): string | undef
   return value ? `${value} ${note}` : note;
 }
 
+function prependDateNote(value: string | undefined, note: string): string | undefined {
+  if (!note) return value;
+  return value ? `${note} ${value}` : note;
+}
+
 const ROLE_WORDS = /(engineer|manager|lead|intern|remote|specialist|director|analyst|consultant|architect|designer|software|developer|scientist|researcher|associate|officer|coordinator|representative|recruiter|ceo|cto|cfo|产品|开发|运营|实习|经理|工程师|架构师|设计师|分析师|顾问|主管|总监|专员|远程)/i;
+const TECH_WORDS = /(tools|server|database|sdk|api|framework|chrome|docker|redis|kafka|postgres|sql|kubernetes|linux|javascript|typescript|react|vue|node|python|java|golang)/i;
 
 function looksLikeRolePart(part: string): boolean {
-  return ROLE_WORDS.test(part);
+  return ROLE_WORDS.test(part) && !TECH_WORDS.test(part);
 }
 
 /** 无分隔符的「公司/项目 + 日期」：日期前后要有条目头证据，正文年份/版本号不算 */
-function hasEntryDateEvidence(clean: string, match: RegExpMatchArray | null): boolean {
+function hasEntryDateEvidence(clean: string, match: RegExpMatchArray | null, date: ReturnType<typeof parseDateRangeText>): boolean {
   if (!match || match.index === undefined) return false;
   const before = clean.slice(0, match.index).trim();
   const after = clean.slice(match.index + match[0].length).trim();
   if (!before || before.length > 80 || /[，。；！？]/.test(before)) return false;
   if (/^(?:Led|Built|Managed|Developed|Responsible|Created|Designed|Implemented|Delivered|Trained|Supported|Owned|Improved|Reduced|Increased|Collaborated|Partnered)\b/i.test(before)) return false;
   const stopWords = (before.match(/\b(?:the|of|and|to|in|for|with|on|by|a|an|at)\b/gi) ?? []).length;
-  if (stopWords > 2) return false;
+  if (stopWords > 2 && !date?.end && !date?.ongoing) return false;
   if (/^(?:v[0-9]|版本|version\b)/i.test(before)) return false;
   if (/[A-Za-z0-9._/]$/.test(clean.slice(0, match.index))) return false;
   if (after && !/^[）)\s]*$/.test(after)) return false;
@@ -265,7 +284,8 @@ function entryFromLine(text: string): DraftEntry | null {
   if (!clean || VISUAL_BULLET.test(clean)) return null;
   const date = parseDateRangeText(clean);
   const dateMatch = clean.match(DATE_RANGE);
-  const dateNote = dateNoteOf(clean, dateMatch);
+  const noteData = dateNoteInfo(clean, dateMatch);
+  const dateNote = noteData.note;
   const hasSeparator = /[·|｜]/.test(clean);
   const pipeCount = (clean.match(/[|｜]/g) ?? []).length;
   const parts = clean
@@ -278,7 +298,7 @@ function entryFromLine(text: string): DraftEntry | null {
   // 技术栈/字段清单常有多个竖线；只有后半段像职位（多词或职位词）才当公司|职位标题
   if (!date && pipeCount > 1 && !parts.slice(1).some(looksLikeRolePart)) return null;
   // 正文里的年份/版本号（2024年负责…、v2024.11、Fall 2024 (expected)）没有条目头证据
-  if (date && !hasSeparator && !hasEntryDateEvidence(clean, dateMatch)) return null;
+  if (date && !hasSeparator && !hasEntryDateEvidence(clean, dateMatch, date)) return null;
   if (!parts.length) return null;
   if (!parts.length) return null;
   const org = parts[0];
@@ -481,9 +501,10 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
       bullets: [],
     };
     const d = date ? parseDateRangeText(date.text) : null;
-    const note = date ? dateNoteOf(date.text) : '';
-    if (d?.start) entry.start = d.ongoing || !d.end ? appendDateNote(d.start, note) : d.start;
-    if (d?.end) entry.end = appendDateNote(d.end, note);
+    const noteInfo = date ? dateNoteInfo(date.text, undefined, true) : { note: '', prefix: false };
+    const note = noteInfo.note;
+    if (d?.start) entry.start = noteInfo.prefix ? prependDateNote(d.start, note) : (d.ongoing || !d.end ? appendDateNote(d.start, note) : d.start);
+    if (d?.end) entry.end = noteInfo.prefix ? d.end : appendDateNote(d.end, note);
     if (d?.ongoing) entry.ongoing = true;
     section.entries.push(entry);
     current = entry;
@@ -566,9 +587,10 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
         builder.setDest([block.id], section.title);
       } else if (current) {
         const d = parseDateRangeText(text);
-        const note = dateNoteOf(text);
-        if (d?.start) current.start = d.ongoing || !d.end ? appendDateNote(d.start, note) : d.start;
-        if (d?.end) current.end = appendDateNote(d.end, note);
+        const noteInfo = dateNoteInfo(text, undefined, true);
+        const note = noteInfo.note;
+        if (d?.start) current.start = noteInfo.prefix ? prependDateNote(d.start, note) : (d.ongoing || !d.end ? appendDateNote(d.start, note) : d.start);
+        if (d?.end) current.end = noteInfo.prefix ? d.end : appendDateNote(d.end, note);
         if (d?.ongoing) current.ongoing = true;
         builder.setDest([block.id], section.title);
       } else {
