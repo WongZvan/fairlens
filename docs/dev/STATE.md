@@ -418,3 +418,8 @@
   - **技术栈**：TECH_WORDS 排除 Developer Tools/Server 等技术词，Docker | Chrome Developer Tools | Redis 留正文；Etsy | Frontend Developer | London 仍另起。
   - **前置限定词**：日期行 `(part-time) 2020 - 2022` 的括号限定词前置保留，不与后缀混用。
   - **验证**：446 测试/55 文件、coverage 96.99、E2E 55（import 44）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑，不冒充 PASS。
+
+- 2026-12-10 m1.7 codex 7.5/10（复核 `6e616e1`；Database/API Engineer 标题被吞、区间正文造假）：
+  - **技术职位标题**：`ROLE_END` 以职位名词结尾为准，Acme | Database Engineer | London / Stripe | API Engineer | London 独立成条，Orbit 日期不被覆盖。
+  - **区间正文**：句前小写词/动词证据拦截 `Oversaw … from 2020 to 2023`，保留正文；Department 长机构名仍放行。
+  - **验证**：448 测试/55 文件、coverage 96.99、E2E 56（import 45）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑，不冒充 PASS。

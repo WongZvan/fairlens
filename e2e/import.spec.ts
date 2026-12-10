@@ -228,6 +228,46 @@ Led rollout of the cloud migration and trained three support teams in 2024`);
   await expect(canvas).toContainText('Led rollout of the cloud migration');
 });
 
+test('组合回归 3：技术职位标题各自成条，区间正文不造假经历', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+工作经历
+Orbit
+2018 - 2020
+* 负责 Orbit 交付
+Acme | Database Engineer | London
+2021 - 2023
+* 负责数据库迁移
+Stripe | API Engineer | London
+2024 - 2025
+* 负责支付 API
+Oversaw the migration of three services to the cloud from 2020 to 2023
+* 负责监控告警`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  await expect(page.locator('.imp-entry')).toHaveCount(3);
+  const heads = page.locator('.imp-entry-head');
+  await expect(heads.nth(0).locator('input').nth(0)).toHaveValue('Orbit');
+  await expect(heads.nth(0).locator('input').nth(2)).toHaveValue('2018 – 2020');
+  await expect(heads.nth(1).locator('input').nth(0)).toHaveValue('Acme');
+  await expect(heads.nth(1).locator('input').nth(1)).toHaveValue('Database Engineer · London');
+  await expect(heads.nth(1).locator('input').nth(2)).toHaveValue('2021 – 2023');
+  await expect(heads.nth(2).locator('input').nth(0)).toHaveValue('Stripe');
+  await expect(heads.nth(2).locator('input').nth(1)).toHaveValue('API Engineer · London');
+  await expect(heads.nth(2).locator('input').nth(2)).toHaveValue('2024 – 2025');
+  const values = await page.locator('.imp-block textarea').evaluateAll((els) =>
+    els.map((e) => (e as HTMLTextAreaElement).value),
+  );
+  expect(values.some((v) => v.includes('Oversaw the migration of three services'))).toBe(true);
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(canvas.locator('.fl-entry-head:not(.is-plain)')).toHaveCount(3);
+  await expect(canvas).toContainText('Acme');
+  await expect(canvas).toContainText('Database Engineer');
+  await expect(canvas).toContainText('Oversaw the migration of three services');
+});
+
 test('大纲树只显示分区：无条目/字段叶节点，分区行可拖拽换序', async ({ page }) => {
   await enterLibrary(page);
   await page.locator('.lib-import').click();

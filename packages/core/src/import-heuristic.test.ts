@@ -581,6 +581,48 @@ describe('启发式结构器：codex #133 复核回归', () => {
     expect(exp.entries[1]!.role).not.toContain('part-time');
   });
 
+  it('技术职位标题另起经历：Acme | Database Engineer | London（不覆盖 Orbit 日期）', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Orbit'),
+      pdf('b3', '2018 - 2020'),
+      bullet('b4', '负责 Orbit 交付', { marker: '*' }),
+      pdf('b5', 'Acme | Database Engineer | London'),
+      pdf('b6', '2021 - 2023'),
+      bullet('b7', '负责数据库迁移', { marker: '*' }),
+      pdf('b8', 'Stripe | API Engineer | London'),
+      pdf('b9', '2024 - 2025'),
+      bullet('b10', '负责支付 API', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries.map((e) => [e.org, e.role, e.start, e.end])).toEqual([
+      ['Orbit', undefined, '2018', '2020'],
+      ['Acme', 'Database Engineer · London', '2021', '2023'],
+      ['Stripe', 'API Engineer · London', '2024', '2025'],
+    ]);
+    expect(exp.entries[0]!.bullets.some((b) => b.text.includes('Orbit'))).toBe(true);
+    expect(exp.entries[1]!.bullets[0]!.text).toBe('负责数据库迁移');
+    expect(exp.entries[2]!.bullets[0]!.text).toBe('负责支付 API');
+  });
+
+  it('带完整日期区间的正文不造经历：Oversaw … from 2020 to 2023', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Acme'),
+      pdf('b3', '2018 - 2020'),
+      bullet('b4', '负责 Acme 交付', { marker: '*' }),
+      pdf('b5', 'Oversaw the migration of three services to the cloud from 2020 to 2023'),
+      bullet('b6', '负责监控告警', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(1);
+    expect(exp.entries[0]!.org).toBe('Acme');
+    expect(exp.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text.includes('Oversaw the migration'))).toBe(true);
+    expect(exp.entries[0]!.bullets.some((b) => b.kind !== 'paragraph' && b.text === '负责监控告警')).toBe(true);
+  });
+
   it('常见职位标题另起经历：Etsy | Frontend Developer | London', () => {
     const blocks = [
       pdf('b1', '工作经历'),
