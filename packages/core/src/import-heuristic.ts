@@ -258,11 +258,24 @@ function prependDateNote(value: string | undefined, note: string): string | unde
 }
 
 const ROLE_END = /(engineer|developer|manager|lead|intern|specialist|director|analyst|consultant|architect|designer|scientist|researcher|associate|officer|coordinator|representative|recruiter|ceo|cto|cfo|工程师|经理|开发|运营|实习|架构师|设计师|分析师|顾问|主管|总监|专员)\s*$/i;
+const TECH_PRODUCT = /(tools|server|chrome|docker|oracle|redis|kafka|postgres|mysql|mongodb|kubernetes|linux|react|vue|angular|node|python|java|golang|typescript|javascript|terraform|ansible|jenkins|spark|hadoop|numpy|pandas|sql)/i;
 
-function looksLikeRolePart(part: string): boolean {
-  // 职位短语通常以职位名词结尾；Chrome Developer Tools / SQL Server 这类技术名不算
-  return ROLE_END.test(part.trim());
+function rolePart(part: string): string {
+  // Software Engineer II / Engineer (Platform) 的常见等级/括号后缀不改变职位语义
+  return part
+    .trim()
+    .replace(/\s*\([^)]*\)\s*$/g, '')
+    .replace(/\s+(?:I|II|III|IV|V)$/i, '')
+    .trim();
 }
+
+function looksLikeRoleParts(parts: string[]): boolean {
+  const rest = parts.slice(1);
+  if (!rest.some((part) => ROLE_END.test(rolePart(part)))) return false;
+  // Docker | Oracle SQL Developer | Redis 这类技术栈含多个产品名，不当职位标题
+  return rest.filter((part) => TECH_PRODUCT.test(part)).length <= 1;
+}
+
 
 /** 无分隔符的「公司/项目 + 日期」：日期前后要有条目头证据，正文年份/版本号不算 */
 function hasEntryDateEvidence(clean: string, match: RegExpMatchArray | null, date: ReturnType<typeof parseDateRangeText>): boolean {
@@ -272,7 +285,7 @@ function hasEntryDateEvidence(clean: string, match: RegExpMatchArray | null, dat
   if (!before || before.length > 80 || /[，。；！？]/.test(before)) return false;
   if (/^(?:Led|Built|Managed|Developed|Responsible|Created|Designed|Implemented|Delivered|Trained|Supported|Owned|Improved|Reduced|Increased|Collaborated|Partnered)\b/i.test(before)) return false;
   const lowerWords = (before.match(/\b[a-z][a-z]+\b/g) ?? []).length;
-  if (lowerWords > 3) return false;
+  if (lowerWords > 4) return false;
   const stopWords = (before.match(/\b(?:the|of|and|to|in|for|with|on|by|a|an|at)\b/gi) ?? []).length;
   if (stopWords > 2 && !date?.end && !date?.ongoing) return false;
   if (/^(?:v[0-9]|版本|version\b)/i.test(before)) return false;
@@ -298,7 +311,7 @@ function entryFromLine(text: string): DraftEntry | null {
     .filter(Boolean);
   if (!date && !hasSeparator) return null;
   // 技术栈/字段清单常有多个竖线；只有后半段像职位（多词或职位词）才当公司|职位标题
-  if (!date && pipeCount > 1 && !parts.slice(1).some(looksLikeRolePart)) return null;
+  if (!date && pipeCount > 1 && !looksLikeRoleParts(parts)) return null;
   // 正文里的年份/版本号（2024年负责…、v2024.11、Fall 2024 (expected)）没有条目头证据
   if (date && !hasSeparator && !hasEntryDateEvidence(clean, dateMatch, date)) return null;
   if (!parts.length) return null;
@@ -588,6 +601,18 @@ function parseEntries(builder: Builder, section: DraftSection, blocks: ImportBlo
         builder.addParagraph(current, [block]);
         builder.setDest([block.id], section.title);
       } else if (current) {
+        if (current.start || current.end || current.ongoing) {
+          // 已经有完整日期：再来一条无条目头的日期行，归属不明，保留原文并提示核对
+          builder.addParagraph(current, [block]);
+          builder.setDest([block.id], section.title);
+          builder.issues.push({
+            id: `ambiguous-date-${block.id}`,
+            kind: 'unclassified',
+            message: '日期行找不到独立条目头，已保留原文，请核对所属经历',
+            blockIds: [block.id],
+          });
+          continue;
+        }
         const d = parseDateRangeText(text);
         const noteInfo = dateNoteInfo(text, undefined, true);
         const note = noteInfo.note;

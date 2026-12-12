@@ -268,6 +268,66 @@ Oversaw the migration of three services to the cloud from 2020 to 2023
   await expect(canvas).toContainText('Oversaw the migration of three services');
 });
 
+test('组合回归 4：Software Engineer II/Oracle SQL Developer/Office 机构', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+工作经历
+Orbit
+2018 - 2020
+* 负责 Orbit 交付
+Acme | Software Engineer II | London
+2021 - 2023
+* 负责平台迁移
+Docker | Oracle SQL Developer | Redis
+* 负责监控告警
+Office of the Comptroller of the Currency 2021 - 2023
+* 负责监管项目`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  await expect(page.locator('.imp-entry')).toHaveCount(3);
+  const heads = page.locator('.imp-entry-head');
+  await expect(heads.nth(0).locator('input').nth(0)).toHaveValue('Orbit');
+  await expect(heads.nth(0).locator('input').nth(2)).toHaveValue('2018 – 2020');
+  await expect(heads.nth(1).locator('input').nth(0)).toHaveValue('Acme');
+  await expect(heads.nth(1).locator('input').nth(1)).toHaveValue('Software Engineer II · London');
+  await expect(heads.nth(1).locator('input').nth(2)).toHaveValue('2021 – 2023');
+  await expect(heads.nth(2).locator('input').nth(0)).toHaveValue('Office of the Comptroller of the Currency');
+  await expect(heads.nth(2).locator('input').nth(2)).toHaveValue('2021 – 2023');
+  const values = await page.locator('.imp-block textarea').evaluateAll((els) =>
+    els.map((e) => (e as HTMLTextAreaElement).value),
+  );
+  expect(values.some((v) => v.includes('Docker | Oracle SQL Developer | Redis'))).toBe(true);
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(canvas.locator('.fl-entry-head:not(.is-plain)')).toHaveCount(3);
+  await expect(canvas).toContainText('Software Engineer II');
+  await expect(canvas).toContainText('Docker | Oracle SQL Developer | Redis');
+  await expect(canvas).toContainText('Office of the Comptroller of the Currency');
+});
+
+test('孤立日期行：不覆盖已有日期，结果页标记疑点', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+工作经历
+Orbit
+2018 - 2020
+* 负责 Orbit 交付
+2021 - 2023
+* 负责未归属成果`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await expect(page.locator('.imp-result.issues')).toBeVisible();
+  await expect(page.locator('.imp-issues')).toContainText('日期行找不到独立条目头');
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  await expect(page.locator('.imp-entry')).toHaveCount(1);
+  await expect(page.locator('.imp-entry-head input').nth(2)).toHaveValue('2018 – 2020');
+  const values = await page.locator('.imp-block textarea').evaluateAll((els) =>
+    els.map((e) => (e as HTMLTextAreaElement).value),
+  );
+  expect(values.some((v) => v === '2021 - 2023')).toBe(true);
+});
+
 test('大纲树只显示分区：无条目/字段叶节点，分区行可拖拽换序', async ({ page }) => {
   await enterLibrary(page);
   await page.locator('.lib-import').click();

@@ -423,3 +423,10 @@
   - **技术职位标题**：`ROLE_END` 以职位名词结尾为准，Acme | Database Engineer | London / Stripe | API Engineer | London 独立成条，Orbit 日期不被覆盖。
   - **区间正文**：句前小写词/动词证据拦截 `Oversaw … from 2020 to 2023`，保留正文；Department 长机构名仍放行。
   - **验证**：448 测试/55 文件、coverage 96.99、E2E 56（import 45）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑，不冒充 PASS。
+
+- 2026-12-12 m1.7 codex 7.0/10（复核 `1daab2c`；Software Engineer II/Oracle 技术栈/Office 机构/日期覆盖）：
+  - **职位后缀**：Software Engineer II / (Platform) 归一到职位尾，Acme/Stripe 各自成条，Orbit 日期不再被覆盖。
+  - **技术栈**：Oracle SQL Developer 与 Docker/Redis 同组时按技术栈留正文；Database/API Engineer 仍成条。
+  - **机构名**：Office of the Comptroller of the Currency 的 of/the 不触发正文阈值，完整日期区间成条。
+  - **孤立日期**：已有完整日期的当前条目不再被无条目头日期行覆盖，原文保留并标 `unclassified` 疑点。
+  - **验证**：452 测试/55 文件、coverage 97.02、E2E 58（import 47）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑，不冒充 PASS。
