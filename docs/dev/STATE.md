@@ -430,3 +430,9 @@
   - **机构名**：Office of the Comptroller of the Currency 的 of/the 不触发正文阈值，完整日期区间成条。
   - **孤立日期**：已有完整日期的当前条目不再被无条目头日期行覆盖，原文保留并标 `unclassified` 疑点。
   - **验证**：452 测试/55 文件、coverage 97.02、E2E 58（import 47）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑，不冒充 PASS。
+
+- 2026-12-12 m1.7 codex 7.0/10 第二轮（复核 `baba50b`；日期疑点跳转/React Developer/Oracle 工具清单/Coordinated 区间正文）：
+  - **日期疑点**：新增 `ambiguous-date` 类型，日期进「待整理内容」，结果页「查看并处理」直接定位；E2E 验证 inbox 可见、可对照原文、Orbit 日期不变。
+  - **职位/技术栈**：React Developer/Node.js Platform 需相邻日期；Git | Oracle SQL Developer | DBeaver 留正文。
+  - **区间正文**：Coordinated/动词/小写词证据拦截，不造假经历。
+  - **验证**：455 测试/55 文件、coverage 97.03、E2E 59（import 48）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑，不冒充 PASS。

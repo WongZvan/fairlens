@@ -581,6 +581,58 @@ describe('启发式结构器：codex #133 复核回归', () => {
     expect(exp.entries[1]!.role).not.toContain('part-time');
   });
 
+  it('含技术名的真实职位：Acme | React Developer | Node.js Platform + 日期成条', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Orbit'),
+      pdf('b3', '2018 - 2020'),
+      bullet('b4', '负责 Orbit 交付', { marker: '*' }),
+      pdf('b5', 'Acme | React Developer | Node.js Platform'),
+      pdf('b6', '2021 - 2023'),
+      bullet('b7', '负责 React 平台', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries.map((e) => [e.org, e.role, e.start, e.end])).toEqual([
+      ['Orbit', undefined, '2018', '2020'],
+      ['Acme', 'React Developer · Node.js Platform', '2021', '2023'],
+    ]);
+    expect(exp.entries[1]!.bullets[0]!.text).toBe('负责 React 平台');
+    expect(exp.entries[0]!.bullets.some((b) => b.text.includes('负责 React 平台'))).toBe(false);
+  });
+
+  it('Git | Oracle SQL Developer | DBeaver 工具清单不造经历', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Orbit'),
+      pdf('b3', '2018 - 2020'),
+      pdf('b4', '负责交付', { layout: { fontSize: 10, x: 50, y: 700, gap: 0 } }),
+      pdf('b5', 'Git | Oracle SQL Developer | DBeaver', { layout: { fontSize: 10, x: 50, y: 684, gap: 16 } }),
+      bullet('b6', '负责监控告警', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(1);
+    expect(exp.entries[0]!.org).toBe('Orbit');
+    expect(exp.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text.includes('Git | Oracle SQL Developer | DBeaver'))).toBe(true);
+  });
+
+  it('Coordinated … from 2020 to 2023 区间正文不造经历', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Orbit'),
+      pdf('b3', '2018 - 2020'),
+      bullet('b4', '负责 Orbit 交付', { marker: '*' }),
+      pdf('b5', 'Coordinated the regional rollouts from 2020 to 2023'),
+      bullet('b6', '负责监控告警', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(1);
+    expect(exp.entries[0]!.org).toBe('Orbit');
+    expect(exp.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text.includes('Coordinated the regional rollouts'))).toBe(true);
+  });
+
   it('职位等级/括号后缀：Acme | Software Engineer II | London 仍另起条目', () => {
     const blocks = [
       pdf('b1', '工作经历'),
@@ -653,8 +705,8 @@ describe('启发式结构器：codex #133 复核回归', () => {
     const draft = structureHeuristic(blocks, ctx());
     const exp = draft.sections.find((s) => s.type === 'experience')!;
     expect(exp.entries[0]).toMatchObject({ org: 'Orbit', start: '2018', end: '2020' });
-    expect(exp.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text === '2021 - 2023')).toBe(true);
-    expect(draft.issues.some((i) => i.kind === 'unclassified' && i.blockIds?.includes('b5'))).toBe(true);
+    expect(draft.inbox.some((b) => b.text === '2021 - 2023')).toBe(true);
+    expect(draft.issues.some((i) => i.kind === 'ambiguous-date' && i.blockIds?.includes('b5'))).toBe(true);
   });
 
   it('技术职位标题另起经历：Acme | Database Engineer | London（不覆盖 Orbit 日期）', () => {

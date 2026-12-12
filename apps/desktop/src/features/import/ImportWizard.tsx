@@ -273,7 +273,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
   const issueTarget = (issue: ImportIssue): { target: string; mode?: JumpMode } => {
     if (!draft) return { target: 'raw', mode: 'raw' };
     if (issue.kind === 'no-text-page') return { target: 'raw', mode: 'raw' };
-    if (issue.kind === 'unclassified' || issue.kind === 'duplicate-contact') return { target: 'inbox', mode: 'process' };
+    if (issue.kind === 'unclassified' || issue.kind === 'duplicate-contact' || issue.kind === 'ambiguous-date') return { target: 'inbox', mode: 'process' };
     const dest = (issue.blockIds ?? [])
       .map((id) => draft.raw.find((r) => r.id === id)?.dest)
       .find(Boolean);
@@ -299,6 +299,16 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
     }
     for (const issue of draft.issues) {
       if (issue.kind === 'unclassified') continue;
+      if (issue.kind === 'ambiguous-date') {
+        rows.push({
+          key: issue.id,
+          title: t('import.issueAmbiguousDate'),
+          hint: t('import.issueAmbiguousDateHint'),
+          target: 'inbox',
+          mode: 'process',
+        });
+        continue;
+      }
       if (issue.kind === 'duplicate-contact') {
         rows.push({ key: issue.id, title: issue.message, target: 'inbox', mode: 'process' });
         continue;

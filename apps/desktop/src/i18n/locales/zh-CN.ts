@@ -280,6 +280,8 @@ export default {
     pageReport: '原文件 {{pages}} 页：{{extracted}} 页有文字 · {{missing}} 页无可提取文字',
     issueUnclassified: '{{count}} 块无法确定属于哪个分区',
     issueUnclassifiedHint: '会先放进「待整理内容」，并随简历一起导出，不会丢。',
+    issueAmbiguousDate: '日期行归属不明，需要核对',
+    issueAmbiguousDateHint: '日期原文已放进「待整理内容」；可指派到对应经历，或用「查看提取原文」对照。',
     viewProcess: '查看并处理',
     compareRaw: '对照原文',
     resultNoInbox: '没有待整理内容，也没有超出建议上限的分区。',

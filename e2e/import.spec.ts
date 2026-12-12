@@ -306,6 +306,44 @@ Office of the Comptroller of the Currency 2021 - 2023
   await expect(canvas).toContainText('Office of the Comptroller of the Currency');
 });
 
+test('组合回归 5：React Developer 职位 / Oracle 工具清单 / Coordinated 区间正文', async ({ page }) => {
+  await enterLibrary(page);
+  await page.locator('.lib-import').click();
+  await page.fill('#imp-paste-text', `张三
+工作经历
+Orbit
+2018 - 2020
+* 负责 Orbit 交付
+Acme | React Developer | Node.js Platform
+2021 - 2023
+* 负责 React 平台
+Git | Oracle SQL Developer | DBeaver
+* 负责数据库
+Coordinated the regional rollouts from 2020 to 2023
+* 负责监控告警`);
+  await page.getByRole('button', { name: '解析这段文本' }).click();
+  await page.getByRole('button', { name: '先检查内容' }).click();
+  await expect(page.locator('.imp-entry')).toHaveCount(2);
+  const heads = page.locator('.imp-entry-head');
+  await expect(heads.nth(0).locator('input').nth(0)).toHaveValue('Orbit');
+  await expect(heads.nth(0).locator('input').nth(2)).toHaveValue('2018 – 2020');
+  await expect(heads.nth(1).locator('input').nth(0)).toHaveValue('Acme');
+  await expect(heads.nth(1).locator('input').nth(1)).toHaveValue('React Developer · Node.js Platform');
+  await expect(heads.nth(1).locator('input').nth(2)).toHaveValue('2021 – 2023');
+  const values = await page.locator('.imp-block textarea').evaluateAll((els) =>
+    els.map((e) => (e as HTMLTextAreaElement).value),
+  );
+  expect(values.some((v) => v.includes('Git | Oracle SQL Developer | DBeaver'))).toBe(true);
+  expect(values.some((v) => v.includes('Coordinated the regional rollouts'))).toBe(true);
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(canvas.locator('.fl-entry-head:not(.is-plain)')).toHaveCount(2);
+  await expect(canvas).toContainText('Acme');
+  await expect(canvas).toContainText('React Developer');
+  await expect(canvas).toContainText('Git | Oracle SQL Developer | DBeaver');
+  await expect(canvas).toContainText('Coordinated the regional rollouts');
+});
+
 test('孤立日期行：不覆盖已有日期，结果页标记疑点', async ({ page }) => {
   await enterLibrary(page);
   await page.locator('.lib-import').click();
@@ -318,14 +356,14 @@ Orbit
 * 负责未归属成果`);
   await page.getByRole('button', { name: '解析这段文本' }).click();
   await expect(page.locator('.imp-result.issues')).toBeVisible();
-  await expect(page.locator('.imp-issues')).toContainText('日期行找不到独立条目头');
-  await page.getByRole('button', { name: '先检查内容' }).click();
-  await expect(page.locator('.imp-entry')).toHaveCount(1);
+  await expect(page.locator('.imp-issues')).toContainText('日期行归属不明');
+  await page.getByRole('button', { name: '查看并处理' }).click();
+  await expect(page.locator('.imp-inbox')).toBeVisible();
+  await expect(page.locator('.imp-inbox')).toContainText('2021 - 2023');
+  await expect(page.locator('.imp-nav.active')).toContainText('待整理内容');
   await expect(page.locator('.imp-entry-head input').nth(2)).toHaveValue('2018 – 2020');
-  const values = await page.locator('.imp-block textarea').evaluateAll((els) =>
-    els.map((e) => (e as HTMLTextAreaElement).value),
-  );
-  expect(values.some((v) => v === '2021 - 2023')).toBe(true);
+  await page.getByRole('button', { name: '查看提取原文' }).click();
+  await expect(page.locator('.imp-raw-row').filter({ hasText: '2021 - 2023' })).toContainText('待整理内容');
 });
 
 test('大纲树只显示分区：无条目/字段叶节点，分区行可拖拽换序', async ({ page }) => {

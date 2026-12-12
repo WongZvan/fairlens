@@ -44,6 +44,7 @@ export type ImportIssueKind =
   | 'no-text-page'
   | 'low-confidence'
   | 'duplicate-contact'
+  | 'ambiguous-date'
   | 'empty-name';
 
 export interface ImportIssue {
