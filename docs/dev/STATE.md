@@ -436,3 +436,9 @@
   - **职位/技术栈**：React Developer/Node.js Platform 需相邻日期；Git | Oracle SQL Developer | DBeaver 留正文。
   - **区间正文**：Coordinated/动词/小写词证据拦截，不造假经历。
   - **验证**：455 测试/55 文件、coverage 97.03、E2E 59（import 48）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑，不冒充 PASS。
+
+- 2026-12-12 m1.7 codex 7.5/10 第三轮（复核 `44e510c`；Docker 日期/自动化机构/日期疑点指派）：
+  - **日期边界**：Markdown 日期要点不能给技术栈提供条目头；普通日期行遇已有日期进入 ambiguous-date 待整理，不覆盖 Orbit。
+  - **机构名**：Automated Logic Corporation 的动词首词被完整机构名+区间放行，Coordinated 正文仍拦截。
+  - **日期疑点操作**：查看并处理聚焦具体 inbox 行；选择经历后「应用日期」直接写回 start/end，不再把日期追加到最后条目正文。
+  - **验证**：458 测试/55 文件、coverage 97.03、E2E 59（import 48）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑。

@@ -63,6 +63,9 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
   const [dragOver, setDragOver] = useState(false);
   /** 日期输入中的原始文本：输入过程不解析，失焦/导入时再提交，避免把 2024-01 改成 2024 */
   const [dateDrafts, setDateDrafts] = useState<Record<string, string>>({});
+  /** 待核对日期：用户选择的条目与可编辑原文 */
+  const [dateFixEntries, setDateFixEntries] = useState<Record<string, string>>({});
+  const [dateFixTexts, setDateFixTexts] = useState<Record<string, string>>({});
   const [rawFocusPage, setRawFocusPage] = useState<number | null>(null);
   /** 已创建记录 id：即使打开失败也不允许再次点击导入造成第二份 */
   const [createdId, setCreatedId] = useState<string | null>(null);
@@ -234,6 +237,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
     target: string;
     mode?: JumpMode;
     rawPage?: number;
+    blockId?: string;
   }
 
   const enterReview = () => {
@@ -243,11 +247,11 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
 
   const reviewIssues = () => {
     const first = issueRows.find((row) => row.mode === 'process');
-    if (first) jumpTo(first.target, 'process');
+    if (first) jumpTo(first.target, 'process', undefined, first.blockId);
     else enterReview();
   };
 
-  const jumpTo = (target: string, mode: JumpMode, rawPage?: number) => {
+  const jumpTo = (target: string, mode: JumpMode, rawPage?: number, blockId?: string) => {
     if (mode === 'raw') {
       setRawFocusPage(rawPage ?? null);
       setRawOpen(true);
@@ -264,8 +268,15 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
     }
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
-        const el = target === 'inbox' ? document.getElementById('imp-inbox') : document.getElementById(`imp-sec-${target}`);
+        const el = blockId
+          ? document.querySelector<HTMLElement>(`[data-block-id="${blockId}"]`)
+          : target === 'inbox' ? document.getElementById('imp-inbox') : document.getElementById(`imp-sec-${target}`);
         el?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        if (blockId && el) {
+          el.focus({ preventScroll: true });
+          el.classList.add('is-focus');
+          setTimeout(() => el.classList.remove('is-focus'), 900);
+        }
       });
     });
   };
@@ -306,6 +317,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
           hint: t('import.issueAmbiguousDateHint'),
           target: 'inbox',
           mode: 'process',
+          blockId: issue.blockIds?.[0],
         });
         continue;
       }
@@ -351,6 +363,17 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
         bullets: draft.sections.reduce((n, s) => n + s.entries.reduce((m, e) => m + e.bullets.length, 0), 0),
       }
     : { sections: 0, entries: 0, bullets: 0 };
+  const dateFixOptions = draft
+    ? draft.sections.flatMap((section) =>
+        section.entries
+          .filter((entry) => !entry.plain)
+          .map((entry) => ({
+            id: entry.id,
+            label: `${entry.org || t('import.untitledEntry')}${entry.role ? ' · ' + entry.role : ''}`,
+          })),
+      )
+    : [];
+
   const cleanResult = issueRows.length === 0;
   const noTextCount = draft ? draft.issues.filter((i) => i.kind === 'no-text-page').length : 0;
 
@@ -409,6 +432,26 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
       for (const id of block.blockIds) {
         const raw = d.raw.find((r) => r.id === id);
         if (raw) raw.dest = target.title;
+      }
+    });
+  };
+
+  /** 日期疑点：用户明确选择经历后，把日期写回条目字段，而不是追加正文 */
+  const fixAmbiguousDate = (blockId: string, entryId: string) => {
+    update((d) => {
+      const block = d.inbox.find((b) => b.id === blockId);
+      if (!block) return;
+      const targetSection = d.sections.find((s) => s.entries.some((e) => e.id === entryId));
+      const entry = targetSection?.entries.find((e) => e.id === entryId);
+      if (!targetSection || !entry) return;
+      const text = dateFixTexts[blockId] ?? block.text;
+      applyDateInput(entry, text);
+      d.inbox = d.inbox.filter((b) => b.id !== blockId);
+      const ids = new Set(block.blockIds);
+      d.issues = d.issues.filter((i) => !i.blockIds?.some((id) => ids.has(id)));
+      for (const id of block.blockIds) {
+        const raw = d.raw.find((r) => r.id === id);
+        if (raw) raw.dest = targetSection.title;
       }
     });
   };
@@ -479,7 +522,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
             <button
               type="button"
               className="imp-btn"
-              onClick={() => jumpTo(row.target, row.mode!, row.rawPage)}
+              onClick={() => jumpTo(row.target, row.mode!, row.rawPage, row.blockId)}
             >
               {row.mode === 'raw' ? t('import.compareRaw') : t('import.viewProcess')}
             </button>
@@ -790,16 +833,50 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
             {draft.inbox.length > 0 && (
               <div className="imp-card imp-inbox" id="imp-inbox">
                 <div className="imp-card-head"><h2>{t('import.inbox')}</h2><span>{t('import.inboxHint')}</span></div>
-                {draft.inbox.map((b) => (
-                  <div className="imp-inbox-row" key={b.id}>
-                    <span>{b.text}</span>
-                    <select aria-label={t('import.assign')} defaultValue="" onChange={(e) => { if (e.target.value) assignInbox(b.id, e.target.value); }}>
-                      <option value="" disabled>{t('import.assign')}</option>
-                      {draft.sections.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
-                      <option value="discard">{t('import.discard')}</option>
-                    </select>
-                  </div>
-                ))}
+                {draft.inbox.map((b) => {
+                  const ambiguous = draft.issues.some(
+                    (i) => i.kind === 'ambiguous-date' && i.blockIds?.some((id) => b.blockIds.includes(id)),
+                  );
+                  return (
+                    <div
+                      className="imp-inbox-row"
+                      key={b.id}
+                      data-block-id={b.blockIds[0]}
+                      tabIndex={-1}
+                    >
+                      <span>{b.text}</span>
+                      {ambiguous ? (
+                        <div className="imp-date-fix">
+                          <select
+                            aria-label={t('import.dateFixEntry')}
+                            value={dateFixEntries[b.id] ?? ''}
+                            onChange={(e) => setDateFixEntries((prev) => ({ ...prev, [b.id]: e.target.value }))}
+                          >
+                            <option value="" disabled>{t('import.dateFixChoose')}</option>
+                            {dateFixOptions.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
+                          </select>
+                          <input
+                            aria-label={t('import.date')}
+                            value={dateFixTexts[b.id] ?? b.text}
+                            onChange={(e) => setDateFixTexts((prev) => ({ ...prev, [b.id]: e.target.value }))}
+                          />
+                          <button type="button" className="imp-btn" disabled={!dateFixEntries[b.id]} onClick={() => fixAmbiguousDate(b.id, dateFixEntries[b.id]!)}>
+                            {t('import.applyDate')}
+                          </button>
+                          <button type="button" className="imp-btn ghost" onClick={() => assignInbox(b.id, 'discard')}>
+                            {t('import.discard')}
+                          </button>
+                        </div>
+                      ) : (
+                        <select aria-label={t('import.assign')} defaultValue="" onChange={(e) => { if (e.target.value) assignInbox(b.id, e.target.value); }}>
+                          <option value="" disabled>{t('import.assign')}</option>
+                          {draft.sections.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+                          <option value="discard">{t('import.discard')}</option>
+                        </select>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

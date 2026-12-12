@@ -658,6 +658,41 @@ describe('启发式结构器：codex #133 复核回归', () => {
     expect(exp.entries[2]!.bullets[0]!.text).toBe('负责支付 API');
   });
 
+  it('技术栈后的普通日期行进入待整理，不覆盖 Orbit 日期', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Orbit'),
+      pdf('b3', '2018 - 2020'),
+      bullet('b4', '负责 Orbit 交付', { marker: '*' }),
+      pdf('b5', 'Docker | Oracle SQL Developer | Redis'),
+      pdf('b6', '2021 - 2023'),
+      bullet('b7', '负责监控告警', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(1);
+    expect(exp.entries[0]).toMatchObject({ org: 'Orbit', start: '2018', end: '2020' });
+    expect(draft.inbox.some((b) => b.text === '2021 - 2023')).toBe(true);
+    expect(draft.issues.some((i) => i.kind === 'ambiguous-date')).toBe(true);
+  });
+
+  it('技术栈后的 Markdown 日期要点/普通日期行都不造 Docker 经历', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Orbit'),
+      pdf('b3', '2018 - 2020'),
+      bullet('b4', '负责 Orbit 交付', { marker: '*' }),
+      pdf('b5', 'Docker | Oracle SQL Developer | Redis'),
+      bullet('b6', '2021 - 2023', { marker: '*' }),
+      bullet('b7', '负责监控告警', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(1);
+    expect(exp.entries[0]!.org).toBe('Orbit');
+    expect(exp.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text.includes('Docker | Oracle SQL Developer | Redis'))).toBe(true);
+  });
+
   it('Docker | Oracle SQL Developer | Redis 仍为技术栈，不造经历', () => {
     const blocks = [
       pdf('b1', '工作经历'),
@@ -672,6 +707,29 @@ describe('启发式结构器：codex #133 复核回归', () => {
     expect(exp.entries).toHaveLength(1);
     expect(exp.entries[0]!.org).toBe('Orbit');
     expect(exp.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text.includes('Docker | Oracle SQL Developer | Redis'))).toBe(true);
+  });
+
+  it('Automated Logic Corporation + 日期区间成机构，不与 Coordinated 正文混淆', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Orbit'),
+      pdf('b3', '2018 - 2020'),
+      bullet('b4', '负责 Orbit 交付', { marker: '*' }),
+      pdf('b5', 'Automated Logic Corporation 2021 - 2023'),
+      bullet('b6', '负责自动化项目', { marker: '*' }),
+      pdf('b7', 'Coordinated the regional rollouts from 2020 to 2023'),
+      bullet('b8', '负责监控告警', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries.map((e) => [e.org, e.start, e.end])).toEqual([
+      ['Orbit', '2018', '2020'],
+      ['Automated Logic Corporation', '2021', '2023'],
+    ]);
+    expect(exp.entries).toHaveLength(2);
+    const allParagraphs = exp.entries.flatMap((e) => e.bullets.filter((b) => b.kind === 'paragraph'));
+    expect(allParagraphs.some((b) => b.text.includes('Coordinated'))).toBe(true);
+    expect(exp.entries[1]!.bullets.some((b) => b.text === '负责自动化项目')).toBe(true);
   });
 
   it('Office of the Comptroller of the Currency 带日期区间仍成机构', () => {

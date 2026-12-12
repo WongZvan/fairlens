@@ -181,6 +181,9 @@
 .imp-inbox-row:first-of-type { border-top: 0; }
 .imp-inbox-row span { flex: 1; }
 .imp-inbox-row select { font: inherit; font-size: 11px; max-width: 180px; }
+.imp-inbox-row.is-focus { outline: 2px solid var(--ade-accent); outline-offset: 1px; }
+.imp-date-fix { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.imp-date-fix input { width: 150px; font: inherit; font-size: 11px; }
 
 /* 底栏：固定 chrome，说明贴底常显 */
 .imp-foot {

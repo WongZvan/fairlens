@@ -134,7 +134,7 @@ const norm = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** 像机构名（用于区分“公司+日期”的条目头与“说明+年份”的普通段落） */
 const looksLikeOrg = (text: string) =>
-  /(公司|集团|大学|学院|学校|研究院|研究所|工作室|实验室|中心|银行|医院|科技|工厂|门店)$/.test(norm(text));
+  /(公司|集团|大学|学院|学校|研究院|研究所|工作室|实验室|中心|银行|医院|科技|工厂|门店|Corporation|Corp|Company|Inc|Ltd|LLC|Group|Agency|Department|Office|University|College|Institute|Foundation|Association|Bank|Hospital|Center|Council|Bureau|Authority|Ministry)$/i.test(norm(text));
 const CJK_EDGE = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
 
 /** 多行 PDF 段落合并：CJK 之间不插空格，其余保留一个空格 */
@@ -280,6 +280,8 @@ function hasEntryDateEvidence(clean: string, match: RegExpMatchArray | null, dat
   const before = clean.slice(0, match.index).trim();
   const after = clean.slice(match.index + match[0].length).trim();
   if (!before || before.length > 80 || /[，。；！？]/.test(before)) return false;
+  // 完整「机构名 + 日期区间」优先：Automated Logic Corporation 不应被句首动词规则误杀
+  if (looksLikeOrg(before) && (date?.end || date?.ongoing)) return true;
   if (/^(?:Led|Built|Managed|Developed|Responsible|Created|Designed|Implemented|Delivered|Trained|Supported|Owned|Improved|Reduced|Increased|Collaborated|Partnered|Oversaw|Coordinated|Migrated|Introduced|Launched|Established|Automated|Streamlined|Orchestrated|Architected|Facilitated|Mentored|Coached|Executed|Drove|Enabled|Scaled|Optimized|Refactored|Maintained|Operated|Reviewed|Analyzed|Presented|Published|Authored|Produced|Served|Acted|Worked|Joined|Started)\b/i.test(before)) return false;
   const lowerWords = (before.match(/\b[a-z][a-z]+\b/g) ?? []).length;
   if (lowerWords > 4) return false;
@@ -312,7 +314,12 @@ function entryFromLine(text: string, next?: ImportBlock): DraftEntry | null {
     if (!looksLikeRoleParts(parts)) return null;
     // 带技术名的真实职位（React Developer / Node.js Platform）需要相邻日期作为边界证据
     const techParts = parts.slice(1).filter((part) => TECH_PRODUCT.test(part)).length;
-    if (techParts > 1 && !(next && isDateOnly(next.text))) return null;
+    if (techParts > 1) {
+      // 技术名职位需要相邻的“普通日期行”，Markdown 要点日期不能反向提供条目头证据
+      if (!(next && next.kind === 'paragraph' && isDateOnly(next.text))) return null;
+      // 首段是工具名的行（Docker/Git/Apache Kafka）不是雇主
+      if (TECH_PRODUCT.test(parts[0] ?? '')) return null;
+    }
   }
   // 正文里的年份/版本号（2024年负责…、v2024.11、Fall 2024 (expected)）没有条目头证据
   if (date && !hasSeparator && !hasEntryDateEvidence(clean, dateMatch, date)) return null;
