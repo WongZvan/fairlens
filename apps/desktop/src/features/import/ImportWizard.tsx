@@ -444,7 +444,8 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
       const targetSection = d.sections.find((s) => s.entries.some((e) => e.id === entryId));
       const entry = targetSection?.entries.find((e) => e.id === entryId);
       if (!targetSection || !entry) return;
-      const text = dateFixTexts[blockId] ?? block.text;
+      const text = (dateFixTexts[blockId] ?? block.text).trim();
+      if (!text) return;
       applyDateInput(entry, text);
       d.inbox = d.inbox.filter((b) => b.id !== blockId);
       const ids = new Set(block.blockIds);
@@ -453,6 +454,12 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
         const raw = d.raw.find((r) => r.id === id);
         if (raw) raw.dest = targetSection.title;
       }
+    });
+    // 普通日期输入框的旧草稿必须清掉，否则导入时会覆盖刚应用的日期
+    setDateDrafts((prev) => {
+      const next = { ...prev };
+      delete next[entryId];
+      return next;
     });
   };
 
@@ -860,7 +867,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
                             value={dateFixTexts[b.id] ?? b.text}
                             onChange={(e) => setDateFixTexts((prev) => ({ ...prev, [b.id]: e.target.value }))}
                           />
-                          <button type="button" className="imp-btn" disabled={!dateFixEntries[b.id]} onClick={() => fixAmbiguousDate(b.id, dateFixEntries[b.id]!)}>
+                          <button type="button" className="imp-btn" disabled={!dateFixEntries[b.id] || !(dateFixTexts[b.id] ?? b.text).trim()} onClick={() => fixAmbiguousDate(b.id, dateFixEntries[b.id]!)}>
                             {t('import.applyDate')}
                           </button>
                           <button type="button" className="imp-btn ghost" onClick={() => assignInbox(b.id, 'discard')}>

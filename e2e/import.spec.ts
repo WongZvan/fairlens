@@ -368,12 +368,29 @@ Orbit
   const targetRow = page.locator('.imp-inbox-row').filter({ hasText: '2024 - 2025' });
   await expect(targetRow).toBeFocused();
   await expect(targetRow).toContainText('2024 - 2025');
-  await expect(page.locator('.imp-entry-head input').nth(2)).toHaveValue('2018 – 2020');
+  // 工作经历默认折叠；展开后才能交叉测试手动日期编辑
+  await page.getByRole('button', { name: '展开' }).click();
+  const orbitDate = page.locator('.imp-entry-head input').nth(2);
+  await expect(orbitDate).toHaveValue('2018 – 2020');
+  // 先手动改日期，再从待整理应用另一个日期：应用值必须覆盖旧草稿
+  await orbitDate.fill('2019 - 2020');
+  await orbitDate.press('Tab');
   await targetRow.getByLabel('选择要修正的经历').selectOption({ label: 'Orbit' });
   await targetRow.getByLabel('起止时间').fill('2024 - 2025');
   await targetRow.getByRole('button', { name: '应用日期' }).click();
   await expect(page.locator('.imp-inbox-row').filter({ hasText: '2024 - 2025' })).toHaveCount(0);
-  await expect(page.locator('.imp-entry-head input').nth(2)).toHaveValue('2024 – 2025');
+  await expect(orbitDate).toHaveValue('2024 – 2025');
+  // 空白日期不能提交，也不能清除已有日期/疑点
+  const remainingRow = page.locator('.imp-inbox-row').filter({ hasText: '2021 - 2023' });
+  await remainingRow.getByLabel('选择要修正的经历').selectOption({ label: 'Orbit' });
+  const emptyDate = remainingRow.getByLabel('起止时间');
+  await emptyDate.fill(' ');
+  await expect(remainingRow.getByRole('button', { name: '应用日期' })).toBeDisabled();
+  await expect(remainingRow).toHaveCount(1);
+  await page.getByRole('button', { name: '导入并打开' }).click();
+  const canvas = page.locator('.ProseMirror');
+  await expect(canvas).toContainText('2024 – 2025');
+  await expect(canvas).not.toContainText('2019 – 2020');
 });
 
 test('大纲树只显示分区：无条目/字段叶节点，分区行可拖拽换序', async ({ page }) => {

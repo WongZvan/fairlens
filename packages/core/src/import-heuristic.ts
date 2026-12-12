@@ -259,6 +259,8 @@ function prependDateNote(value: string | undefined, note: string): string | unde
 
 const ROLE_END = /(engineer|developer|manager|lead|intern|specialist|director|analyst|consultant|architect|designer|scientist|researcher|associate|officer|coordinator|representative|recruiter|ceo|cto|cfo|工程师|经理|开发|运营|实习|架构师|设计师|分析师|顾问|主管|总监|专员)\s*$/i;
 const TECH_PRODUCT = /(tools|server|chrome|docker|oracle|redis|kafka|postgres|mysql|mongodb|kubernetes|linux|react|vue|angular|node|python|java|golang|typescript|javascript|terraform|ansible|jenkins|spark|hadoop|numpy|pandas|dbeaver|sql)/i;
+// Oracle 等既是产品也是公司，只有明确的工具名才不能作为首段雇主
+const TECH_TOOL = /(tools|server|chrome|docker|git|redis|kafka|postgres|mysql|mongodb|kubernetes|linux|react|vue|angular|node|python|java|golang|typescript|javascript|terraform|ansible|jenkins|spark|hadoop|numpy|pandas|dbeaver|sql)/i;
 
 function rolePart(part: string): string {
   // Software Engineer II / Engineer (Platform) 的常见等级/括号后缀不改变职位语义
@@ -280,6 +282,7 @@ function hasEntryDateEvidence(clean: string, match: RegExpMatchArray | null, dat
   const before = clean.slice(0, match.index).trim();
   const after = clean.slice(match.index + match[0].length).trim();
   if (!before || before.length > 80 || /[，。；！？]/.test(before)) return false;
+  if (after && !/^[）)\s]*$/.test(after)) return false;
   // 完整「机构名 + 日期区间」优先：Automated Logic Corporation 不应被句首动词规则误杀
   if (looksLikeOrg(before) && (date?.end || date?.ongoing)) return true;
   if (/^(?:Led|Built|Managed|Developed|Responsible|Created|Designed|Implemented|Delivered|Trained|Supported|Owned|Improved|Reduced|Increased|Collaborated|Partnered|Oversaw|Coordinated|Migrated|Introduced|Launched|Established|Automated|Streamlined|Orchestrated|Architected|Facilitated|Mentored|Coached|Executed|Drove|Enabled|Scaled|Optimized|Refactored|Maintained|Operated|Reviewed|Analyzed|Presented|Published|Authored|Produced|Served|Acted|Worked|Joined|Started)\b/i.test(before)) return false;
@@ -289,7 +292,6 @@ function hasEntryDateEvidence(clean: string, match: RegExpMatchArray | null, dat
   if (stopWords > 2 && !date?.end && !date?.ongoing) return false;
   if (/^(?:v[0-9]|版本|version\b)/i.test(before)) return false;
   if (/[A-Za-z0-9._/]$/.test(clean.slice(0, match.index))) return false;
-  if (after && !/^[）)\s]*$/.test(after)) return false;
   return true;
 }
 
@@ -318,7 +320,7 @@ function entryFromLine(text: string, next?: ImportBlock): DraftEntry | null {
       // 技术名职位需要相邻的“普通日期行”，Markdown 要点日期不能反向提供条目头证据
       if (!(next && next.kind === 'paragraph' && isDateOnly(next.text))) return null;
       // 首段是工具名的行（Docker/Git/Apache Kafka）不是雇主
-      if (TECH_PRODUCT.test(parts[0] ?? '')) return null;
+      if (TECH_TOOL.test(parts[0] ?? '')) return null;
     }
   }
   // 正文里的年份/版本号（2024年负责…、v2024.11、Fall 2024 (expected)）没有条目头证据
