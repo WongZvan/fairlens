@@ -98,6 +98,53 @@ describe('导入提交退出保护', () => {
     expect(mocks.createImported).toHaveBeenCalledTimes(1);
   });
 
+  it('写入挂起时锁定待整理丢弃：界面与提交文档都保留原文', async () => {
+    let resolve!: (value: { id: string; outcome: string }) => void;
+    const pending = new Promise<{ id: string; outcome: string }>((r) => { resolve = r; });
+    mocks.createImported.mockReturnValue(pending);
+    const onClose = vi.fn();
+    const onImported = vi.fn(async () => true);
+    const text = `张三
+基本信息
+姓名：张三
+教育经历
+华中科技大学 · 软件工程 · 本科
+2020 - 2024
+2025 - 2026`;
+
+    await act(async () => {
+      root.render(<ImportWizard initialText={text} onClose={onClose} onImported={onImported} />);
+    });
+    await act(async () => {
+      button('解析这段文本')!.click();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await act(async () => {
+      button('先检查内容')!.click();
+    });
+    await act(async () => {
+      button('导入并打开')!.click();
+      await Promise.resolve();
+    });
+    expect(importSession.isWriting()).toBe(true);
+    expect(container.querySelector('.imp-body')?.getAttribute('aria-busy')).toBe('true');
+    const inbox = container.querySelector('.imp-inbox');
+    expect(inbox?.textContent).toContain('2025 - 2026');
+    const discard = [...(inbox?.querySelectorAll('button') ?? [])].find((b) => (b.textContent ?? '').trim() === '显式丢弃') as HTMLButtonElement | undefined;
+    expect(discard).toBeTruthy();
+    await act(async () => {
+      discard!.click();
+    });
+    expect(container.querySelector('.imp-inbox')?.textContent).toContain('2025 - 2026');
+
+    await act(async () => {
+      resolve({ id: 'R3', outcome: 'ok' });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    const savedDoc = (mocks.createImported.mock.calls[0]![0] as { doc: { sections: Array<{ type: string; entries: Array<{ bullets: Array<{ runs: Array<{ text?: string }> }> }> }> } }).doc;
+    expect(JSON.stringify(savedDoc)).toContain('2025 - 2026');
+  });
+
   it('创建成功但打开失败：回库并禁止再次创建', async () => {
     mocks.createImported.mockResolvedValue({ id: 'R2', outcome: 'ok' });
     const onClose = vi.fn();

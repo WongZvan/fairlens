@@ -66,7 +66,9 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
   /** 待核对日期：用户选择的条目与可编辑原文 */
   const [dateFixEntries, setDateFixEntries] = useState<Record<string, string>>({});
   const [dateFixTexts, setDateFixTexts] = useState<Record<string, string>>({});
+  const [dateFixErrors, setDateFixErrors] = useState<Record<string, string>>({});
   const [rawFocusPage, setRawFocusPage] = useState<number | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   /** 已创建记录 id：即使打开失败也不允许再次点击导入造成第二份 */
   const [createdId, setCreatedId] = useState<string | null>(null);
   const createdRef = useRef<string | null>(null);
@@ -83,6 +85,9 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
     importSession.setActive(false);
     importSession.setWriting(false);
   }, []);
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.inert = busy;
+  }, [busy]);
   useEffect(() => {
     if (!rawOpen || rawFocusPage == null) return;
     const block = document.querySelector<HTMLElement>(`.imp-raw-win .imp-raw-block[data-raw-page="${rawFocusPage}"]`);
@@ -210,6 +215,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
   };
 
   const update = (fn: (d: ImportDraft) => void) => {
+    if (busy) return; // 写入中锁定草稿编辑/丢弃，失败后仍保留点击时的草稿
     setDraft((prev) => {
       if (!prev) return prev;
       const next = structuredClone(prev);
@@ -369,7 +375,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
           .filter((entry) => !entry.plain)
           .map((entry) => ({
             id: entry.id,
-            label: `${entry.org || t('import.untitledEntry')}${entry.role ? ' · ' + entry.role : ''}`,
+            label: `${entry.org || t('import.untitledEntry')}${entry.role ? ' · ' + entry.role : ''}${dateDisplay(entry) ? ' · ' + dateDisplay(entry) : ''}`,
           })),
       )
     : [];
@@ -378,6 +384,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
   const noTextCount = draft ? draft.issues.filter((i) => i.kind === 'no-text-page').length : 0;
 
   const assignInbox = (blockId: string, targetId: string | 'discard') => {
+    if (busy) return;
     update((d) => {
       const block = d.inbox.find((b) => b.id === blockId);
       if (!block) return;
@@ -436,8 +443,14 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
     });
   };
 
+  const monthValue = (value: string): number | null => {
+    const m = value.match(/^(\d{4})[.\-/](\d{1,2})$/);
+    return m ? Number(m[1]) * 12 + Number(m[2]) : null;
+  };
+
   /** 日期疑点：用户明确选择经历后，把日期写回条目字段，而不是追加正文 */
   const fixAmbiguousDate = (blockId: string, entryId: string) => {
+    if (busy) return;
     update((d) => {
       const block = d.inbox.find((b) => b.id === blockId);
       if (!block) return;
@@ -446,6 +459,20 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
       if (!targetSection || !entry) return;
       const text = (dateFixTexts[blockId] ?? block.text).trim();
       if (!text) return;
+      const parsed = parseDateInput(text);
+      if (parsed?.start && parsed.end) {
+        const start = monthValue(parsed.start);
+        const end = monthValue(parsed.end);
+        if (start !== null && end !== null && end < start) {
+          setDateFixErrors((prev) => ({ ...prev, [blockId]: t('import.dateOrderInvalid') }));
+          return;
+        }
+      }
+      setDateFixErrors((prev) => {
+        const next = { ...prev };
+        delete next[blockId];
+        return next;
+      });
       applyDateInput(entry, text);
       d.inbox = d.inbox.filter((b) => b.id !== blockId);
       const ids = new Set(block.blockIds);
@@ -556,7 +583,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
         </ol>
       </header>
 
-      <div className={`imp-body${step === 'review' ? ' flush' : ''}`}>
+      <div className={`imp-body${step === 'review' ? ' flush' : ''}`} ref={bodyRef} aria-busy={busy}>
       {step === 'source' ? (
         <section className="imp-source">
           <button
@@ -873,6 +900,7 @@ export function ImportWizard({ initialText, onClose, onImported }: ImportWizardP
                           <button type="button" className="imp-btn ghost" onClick={() => assignInbox(b.id, 'discard')}>
                             {t('import.discard')}
                           </button>
+                          {dateFixErrors[b.id] && <span className="imp-date-error">{dateFixErrors[b.id]}</span>}
                         </div>
                       ) : (
                         <select aria-label={t('import.assign')} defaultValue="" onChange={(e) => { if (e.target.value) assignInbox(b.id, e.target.value); }}>

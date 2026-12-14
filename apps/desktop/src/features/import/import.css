@@ -184,6 +184,7 @@
 .imp-inbox-row.is-focus { outline: 2px solid var(--ade-accent); outline-offset: 1px; }
 .imp-date-fix { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .imp-date-fix input { width: 150px; font: inherit; font-size: 11px; }
+.imp-date-error { color: var(--ade-pen-red); font-size: 11px; flex-basis: 100%; }
 
 /* 底栏：固定 chrome，说明贴底常显 */
 .imp-foot {

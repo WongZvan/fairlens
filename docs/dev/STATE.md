@@ -438,7 +438,14 @@
   - **验证**：455 测试/55 文件、coverage 97.03、E2E 59（import 48）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑，不冒充 PASS。
 
 - 2026-12-12 m1.7 codex 7.5/10 第三轮（复核 `44e510c`；Docker 日期/自动化机构/日期疑点指派）：
-  - **日期边界**：Markdown 日期要点不能给技术栈提供条目头；普通日期行遇已有日期进入 ambiguous-date 待整理，不覆盖 Orbit。
-  - **机构名**：Automated Logic Corporation 的动词首词被完整机构名+区间放行，Coordinated 正文仍拦截。
-  - **日期疑点操作**：查看并处理聚焦具体 inbox 行；选择经历后「应用日期」直接写回 start/end，清除旧 dateDrafts；空白输入禁用且保留原日期/疑点；不再追加正文。
+  - **日期边界**：Markdown 日期要点不能给技术栈提供条目头；普通日期行遇已有日期进入 ambiguous-date 待整理，不覆盖 Orbit；GitHub 不被 git 子串误拦、单竖线 Docker 工具清单留正文。
+  - **机构名**：Automated Logic Corporation 的动词首词被完整机构名+区间放行，Coordinated 正文仍拦截；Acme Corporation 同行日期限定词成条。
+  - **日期疑点操作**：查看并处理聚焦具体 inbox 行；候选显示当前日期；选择经历后「应用日期」直接写回 start/end，清除旧 dateDrafts；空白/倒序区间就地报错并保留疑点；写入期间锁定编辑与丢弃。
   - **验证**：458 测试/55 文件、coverage 97.03、E2E 59（import 48）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑。
+
+- 2026-12-14 m1.7 codex 6.5/10（复核 `6c007a5`；GitHub/工具清单、机构限定词、写锁与日期纠错）：
+  - **工具/职位**：TECH_TOOL 加词边界，GitHub 不再被 git 子串误拦；单竖线 Docker | Oracle SQL Developer 留正文；Oracle | SQL Developer | Java Platform 成条。
+  - **机构/日期**：日期后必须无额外正文，Automated Logic 成条、Led … Department 句留正文；Acme Corporation 同行日期限定词成条。
+  - **写入锁**：导入挂起时 `.imp-body` inert，update/discard/日期应用被锁定；失败可重试保留草稿。
+  - **日期纠错**：候选显示当前日期；倒序区间就地报错并保留疑点；应用日期清除旧 dateDrafts，空白输入禁用。
+  - **验证**：462 测试/55 文件、coverage 97.04、E2E 59（import 48）、lint/typecheck/contract/build/cargo 全绿；真窗 §15.12/15.14/15.15 未重跑。

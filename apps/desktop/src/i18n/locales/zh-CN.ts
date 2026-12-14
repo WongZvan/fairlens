@@ -285,6 +285,7 @@ export default {
     dateFixEntry: '选择要修正的经历',
     dateFixChoose: '选择经历…',
     applyDate: '应用日期',
+    dateOrderInvalid: '结束日期不能早于开始日期',
     untitledEntry: '未命名条目',
     viewProcess: '查看并处理',
     compareRaw: '对照原文',

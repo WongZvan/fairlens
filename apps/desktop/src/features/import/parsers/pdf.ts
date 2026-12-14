@@ -15,7 +15,7 @@ const MONTH = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\\.
 const EN_DATE = `(?:${MONTH}\\s+)?(?:19|20)\\d{2}(?:\\s+${MONTH})?`;
 const EN_RANGE = `${EN_DATE}\\s*(?:[–—\\-~]|to)\\s*(?:${EN_DATE}|Present|Current|Now)`;
 const DATE_ONLY = new RegExp(
-  `^(?:(?:19|20)\\d{2}(?:[./年-]\\d{1,2}月?)?(?:\\s*[–—\\-~至到]\\s*(?:(?:19|20)\\d{2}(?:[./年-]\\d{1,2}月?)?|至今|现在))?|${EN_DATE}|${EN_RANGE})$`,
+  `^(?:(?:19|20)\\d{2}(?:[./年-]\\d{1,2}月?)?(?:\\s*[–—\\-~至到]\\s*(?:(?:19|20)\\d{2}(?:[./年-]\\d{1,2}月?)?|至今|现在))?|${EN_DATE}|${EN_RANGE})(?:\\s*(?:\\([^)]*\\)|（[^）]*）))?$`,
   'i',
 );
 

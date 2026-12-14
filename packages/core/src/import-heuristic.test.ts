@@ -581,6 +581,26 @@ describe('启发式结构器：codex #133 复核回归', () => {
     expect(exp.entries[1]!.role).not.toContain('part-time');
   });
 
+  it('GitHub 技术公司 + React Developer 标题不被 git 子串误杀', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Orbit'),
+      pdf('b3', '2018 - 2020'),
+      bullet('b4', '负责 Orbit 交付', { marker: '*' }),
+      pdf('b5', 'GitHub | React Developer | Node.js Platform'),
+      pdf('b6', '2021 - 2023'),
+      bullet('b7', '负责 GitHub 平台', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries.map((e) => [e.org, e.role])).toEqual([
+      ['Orbit', undefined],
+      ['GitHub', 'React Developer · Node.js Platform'],
+    ]);
+    expect(exp.entries[0]!.bullets.some((b) => b.text.includes('GitHub 平台'))).toBe(false);
+    expect(exp.entries[1]!.bullets[0]!.text).toBe('负责 GitHub 平台');
+  });
+
   it('含技术名的真实职位：Acme | React Developer | Node.js Platform + 日期成条', () => {
     const blocks = [
       pdf('b1', '工作经历'),
@@ -691,6 +711,22 @@ describe('启发式结构器：codex #133 复核回归', () => {
     expect(exp.entries).toHaveLength(1);
     expect(exp.entries[0]!.org).toBe('Orbit');
     expect(exp.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text.includes('Docker | Oracle SQL Developer | Redis'))).toBe(true);
+  });
+
+  it('单竖线工具清单 Docker | Oracle SQL Developer 不造经历', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', 'Orbit'),
+      pdf('b3', '2018 - 2020'),
+      pdf('b4', '负责交付', { layout: { fontSize: 10, x: 50, y: 700, gap: 0 } }),
+      pdf('b5', 'Docker | Oracle SQL Developer', { layout: { fontSize: 10, x: 50, y: 684, gap: 16 } }),
+      bullet('b6', '负责监控告警', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries).toHaveLength(1);
+    expect(exp.entries[0]!.org).toBe('Orbit');
+    expect(exp.entries[0]!.bullets.some((b) => b.kind === 'paragraph' && b.text.includes('Docker | Oracle SQL Developer'))).toBe(true);
   });
 
   it('Docker | Oracle SQL Developer | Redis 仍为技术栈，不造经历', () => {
@@ -898,6 +934,25 @@ describe('启发式结构器：codex #133 复核回归', () => {
     ]);
     expect(exp.entries[1]!.bullets[0]!.text).toBe('负责支付网络');
     expect(exp.entries[2]!.bullets[0]!.text).toBe('负责企业服务');
+  });
+
+  it('机构名同行日期限定词：Acme Corporation 2021 - 2023 (part-time) 成条', () => {
+    const blocks = [
+      pdf('b1', '工作经历'),
+      pdf('b2', '上一家'),
+      pdf('b3', '2018 - 2020'),
+      bullet('b4', '负责上一家交付', { marker: '*' }),
+      pdf('b5', 'Acme Corporation 2021 - 2023 (part-time)'),
+      bullet('b6', '负责 Acme 交付', { marker: '*' }),
+    ];
+    const draft = structureHeuristic(blocks, ctx());
+    const exp = draft.sections.find((s) => s.type === 'experience')!;
+    expect(exp.entries.map((e) => [e.org, e.start, e.end])).toEqual([
+      ['上一家', '2018', '2020'],
+      ['Acme Corporation', '2021', '2023 (part-time)'],
+    ]);
+    expect(exp.entries[0]!.bullets.some((b) => b.text.includes('负责 Acme 交付'))).toBe(false);
+    expect(exp.entries[1]!.bullets[0]!.text).toBe('负责 Acme 交付');
   });
 
   it('日期限定词随自动导入保留：前缀/后缀/2024 (expected)', () => {
